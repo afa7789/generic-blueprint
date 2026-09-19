@@ -1,0 +1,14 @@
+{
+  "Servers": {
+    "1": {
+      "Name": "Blueprint (dev)",
+      "Group": "Servers",
+      "Host": "postgres",
+      "Port": 5432,
+      "MaintenanceDB": "blueprint",
+      "Username": "blueprint",
+      "SSLMode": "prefer",
+      "Comment": "Local dev database from docker-compose.yml (password: blueprint)."
+    }
+  }
+}

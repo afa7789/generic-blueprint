@@ -1,0 +1,50 @@
+[Unit]
+Description=Blueprint Job Worker
+Documentation=https://github.com/afa/blueprint
+# Explicit dependencies, same as the API: the worker owns a queue and both
+# datastores, and must not start before the network is up.
+After=network-online.target postgresql.service redis-server.service
+Wants=network-online.target postgresql.service redis-server.service
+
+[Service]
+Type=simple
+User=blueprint
+Group=blueprint
+WorkingDirectory=/opt/blueprint
+EnvironmentFile=/opt/blueprint/.env.production
+Environment=WORKER_CONCURRENCY=4
+# ExecStart follows the immutable release symlink; activating a release never
+# rewrites this unit, only swaps /opt/blueprint/current.
+ExecStart=/opt/blueprint/current/bin/blueprint-worker
+Restart=always
+RestartSec=5
+# The worker drains its in-flight jobs on SIGTERM before exiting.
+KillSignal=SIGTERM
+TimeoutStopSec=30
+LimitNOFILE=65536
+
+# Hardening: the worker only reads its release and writes uploads/logs.
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ReadWritePaths=/opt/blueprint/uploads /opt/blueprint/logs
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

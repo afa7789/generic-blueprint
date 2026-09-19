@@ -19,7 +19,7 @@
         <tr v-for="order in orders" :key="order.id">
           <td class="mono">#{{ order.id }}</td>
           <td>{{ formatDate(order.created_at) }}</td>
-          <td><span class="badge" :class="`badge-${order.status}`">{{ order.status }}</span></td>
+          <td><StatusBadge :tone="orderTone(order.status)" :label="order.status" /></td>
           <td>{{ formatCurrency(order.total) }}</td>
           <td>
             <a
@@ -35,14 +35,17 @@
       </tbody>
     </table>
 
-    <p v-else class="empty">No orders yet.</p>
+    <EmptyState v-else title="No orders yet." description="Your orders will show up here after you check out." icon="fa-receipt" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { api } from '../../services/api'
+import StatusBadge from '../../components/common/StatusBadge.vue'
+import EmptyState from '../../components/common/EmptyState.vue'
 import { formatCurrency } from '../../utils/currency'
+import { formatDate } from '../../utils/format'
 
 interface Order {
   id: number
@@ -67,8 +70,16 @@ onMounted(async () => {
   }
 })
 
-function formatDate(iso: string) {
-  return new Date(iso).toLocaleDateString()
+const ORDER_TONES: Record<string, 'neutral' | 'info' | 'success' | 'warning' | 'danger'> = {
+  pending: 'neutral',
+  paid: 'info',
+  shipped: 'warning',
+  delivered: 'success',
+  cancelled: 'danger',
+}
+
+function orderTone(status: string) {
+  return ORDER_TONES[status] ?? 'neutral'
 }
 
 function isUrl(val: string | null | undefined): boolean {
@@ -97,35 +108,22 @@ function isUrl(val: string | null | undefined): boolean {
 .orders-table td {
   text-align: left;
   padding: 10px 12px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .orders-table th {
   font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.05em;
-  color: var(--text);
+  color: var(--color-text);
 }
 
 .mono {
   font-family: monospace;
 }
 
-.badge {
-  font-size: 11px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-weight: 500;
-}
-
-.badge-pending  { background: #6b728022; color: #6b7280; }
-.badge-paid     { background: #3b82f622; color: #3b82f6; }
-.badge-shipped  { background: #f59e0b22; color: #d97706; }
-.badge-delivered { background: #16a34a22; color: #16a34a; }
-.badge-cancelled { background: #dc262622; color: #dc2626; }
-
 .tracking-link {
-  color: var(--accent);
+  color: var(--color-accent);
   text-decoration: none;
   font-size: 13px;
 }
@@ -134,13 +132,4 @@ function isUrl(val: string | null | undefined): boolean {
   text-decoration: underline;
 }
 
-.empty {
-  color: var(--text);
-  font-size: 14px;
-}
-
-.error {
-  color: var(--error, #dc2626);
-  font-size: 14px;
-}
 </style>

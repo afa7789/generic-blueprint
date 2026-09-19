@@ -248,6 +248,11 @@ interface BrandKit {
 
 const { applyTheme } = useTheme()
 
+// Token lint exemption (DESIGN.md §8): these are brand-kit INPUT values, i.e. the
+// strings useTheme.ts writes as the layer-1 variables that back --color-accent,
+// --color-text and --color-surface, not styling. They cannot be semantic tokens:
+// --color-* resolves to the *current* theme, so seeding the editor with it would
+// pre-fill the dark palette with the light one. Kept raw on purpose, declared residual.
 const form = reactive<BrandKit>({
   accent_color: '#2644ec',
   accent_bg: '',
@@ -279,6 +284,8 @@ const loading = ref(false)
 const error = ref('')
 const success = ref(false)
 
+// Same exemption as `form`: the fallbacks repeat the brand-kit input defaults so a
+// cleared field still previews the value the brand-kit falls back to.
 const colorSwatches = computed(() => [
   { label: 'Accent', value: form.accent_color || '#2644ec' },
   { label: 'Text', value: form.text_color || '#374151' },
@@ -296,12 +303,12 @@ function onFaviconError(e: Event) {
 }
 
 const previewStyles = computed(() => ({
-  background: form.bg_color || 'var(--bg)',
-  color: form.text_color || 'var(--text)',
-  borderColor: form.border_color || 'var(--border)',
-  '--preview-accent': form.accent_color || 'var(--accent)',
-  '--preview-code-bg': form.code_bg_color || 'var(--code-bg)',
-  '--preview-heading': form.text_heading_color || 'var(--text-h)',
+  background: form.bg_color || 'var(--color-surface)',
+  color: form.text_color || 'var(--color-text)',
+  borderColor: form.border_color || 'var(--color-border)',
+  '--preview-accent': form.accent_color || 'var(--color-accent)',
+  '--preview-code-bg': form.code_bg_color || 'var(--color-surface-sunken)',
+  '--preview-heading': form.text_heading_color || 'var(--color-text-heading)',
 }))
 
 async function load() {
@@ -347,11 +354,15 @@ onMounted(load)
   flex-direction: column;
   gap: 14px;
   padding: 16px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: 8px;
-  background: var(--bg);
+  background: var(--color-surface);
 }
 
+/* Token lint exemption (DESIGN.md §8): fixed dark palette, not app chrome. This
+ * block previews the brand-kit dark inputs the fields below edit; --color-* would
+ * follow the *current* app theme and render the dark preview light in light mode.
+ * Values mirror the dark brand-kit defaults. Declared residual. */
 .dark-section {
   background: #1a1a2e;
   border-color: #374151;
@@ -371,7 +382,7 @@ onMounted(load)
   margin: 0 0 4px;
   font-size: 14px;
   font-weight: 600;
-  color: var(--text-h);
+  color: var(--color-text-heading);
   letter-spacing: -0.2px;
 }
 
@@ -384,7 +395,7 @@ onMounted(load)
   flex-direction: column;
   gap: 6px;
   font-size: 13px;
-  color: var(--text);
+  color: var(--color-text);
 }
 
 .hint {
@@ -395,9 +406,9 @@ onMounted(load)
 
 .brand-form input[type="text"],
 .brand-form select {
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text-h);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text-heading);
   padding: 8px 10px;
   border-radius: 4px;
   font-size: 14px;
@@ -416,11 +427,11 @@ onMounted(load)
 .color-row input[type="color"] {
   width: 40px;
   height: 36px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: 4px;
   padding: 2px;
   cursor: pointer;
-  background: var(--bg);
+  background: var(--color-surface);
   flex-shrink: 0;
 }
 
@@ -523,15 +534,15 @@ onMounted(load)
 }
 
 .preview code {
-  background: var(--preview-code-bg, var(--code-bg));
+  background: var(--preview-code-bg, var(--color-surface-sunken));
   padding: 2px 5px;
   border-radius: 3px;
   font-size: 13px;
 }
 
 .preview button {
-  background: var(--preview-accent, var(--accent));
-  color: #fff;
+  background: var(--preview-accent, var(--color-accent));
+  color: var(--color-text-on-accent);
   border: none;
   padding: 8px 16px;
   border-radius: 5px;
@@ -540,24 +551,11 @@ onMounted(load)
 }
 
 .btn-primary {
-  background: var(--accent);
-  color: #fff;
-  border: none;
-  padding: 10px 20px;
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 14px;
   align-self: flex-start;
 }
 
-.error {
-  color: #e53e3e;
-  font-size: 14px;
-  margin-bottom: 8px;
-}
-
 .success {
-  color: #48bb78;
+  color: var(--color-success);
   font-size: 14px;
   margin-bottom: 8px;
 }
@@ -567,9 +565,9 @@ onMounted(load)
   max-width: 560px;
   margin: 8px 0 20px;
   padding: 16px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: 8px;
-  background: var(--bg);
+  background: var(--color-surface);
 }
 
 .theme-summary-top {
@@ -613,13 +611,13 @@ onMounted(load)
   width: 28px;
   height: 28px;
   border-radius: 50%;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   flex-shrink: 0;
 }
 
 .swatch-label {
   font-size: 10px;
-  color: var(--text);
+  color: var(--color-text);
   opacity: 0.7;
   white-space: nowrap;
 }
@@ -632,7 +630,7 @@ onMounted(load)
 
 .font-preview-item {
   font-size: 13px;
-  color: var(--text);
+  color: var(--color-text);
   display: flex;
   align-items: baseline;
   gap: 8px;
@@ -644,7 +642,7 @@ onMounted(load)
 .font-preview-item.font-preview-heading {
   font-size: 15px;
   font-weight: 600;
-  color: var(--text-h);
+  color: var(--color-text-heading);
 }
 
 .font-preview-item.font-preview-mono {
@@ -670,7 +668,7 @@ onMounted(load)
 
 .theme-meta-item {
   font-size: 12px;
-  color: var(--text);
+  color: var(--color-text);
   opacity: 0.7;
 }
 
@@ -684,9 +682,9 @@ onMounted(load)
   max-width: 200px;
   object-fit: contain;
   border-radius: 4px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   padding: 4px;
-  background: var(--bg);
+  background: var(--color-surface);
 }
 
 .favicon-preview-img {
@@ -694,28 +692,31 @@ onMounted(load)
   height: 32px;
   object-fit: contain;
   border-radius: 4px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   padding: 2px;
-  background: var(--bg);
+  background: var(--color-surface);
 }
 
 /* Inline font previews in Typography section */
 .inline-font-preview {
   font-size: 13px;
-  color: var(--text);
+  color: var(--color-text);
   padding: 6px 8px;
-  background: var(--code-bg, #f3f4f6);
+  background: var(--color-surface-sunken);
   border-radius: 4px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+/* Token lint exemption: `--heading` / `--mono` below are BEM class names bound in
+ * the template, not custom-property reads. The retired-token rule matches the exact
+ * name after `--`, so it flags them. Declared residual. */
 .inline-font-preview--heading {
   font-size: 15px;
   font-weight: 600;
-  color: var(--text-h);
+  color: var(--color-text-heading);
 }
 
 .inline-font-preview--mono {

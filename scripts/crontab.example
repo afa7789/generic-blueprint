@@ -1,14 +1,30 @@
-# Blueprint production crontab
+# Blueprint production crontab — versioned, one duty per line.
+#
 # Install: crontab scripts/crontab.example
+#
+# Every entry redirects to its own log under /opt/blueprint/logs so one noisy
+# duty cannot drown another, and each line states why it exists. Cron's default
+# environment is nearly empty, so PATH and SHELL are set explicitly: the scripts
+# use bash builtins and call binaries from /usr/local/bin (aws, health tooling).
+SHELL=/bin/bash
+PATH=/usr/local/bin:/usr/local/sbin:/usr/bin:/bin
+MAILTO=""
 
-# Database backup daily at 2 AM
+# Database backup, daily at 02:00 UTC. Runs before the cleanup line below so the
+# fresh dump is never a deletion candidate. Retention tiers and the optional
+# off-host mirror live in backup.sh itself (log: backup.log).
 0 2 * * * /opt/blueprint/scripts/backup.sh >> /opt/blueprint/logs/backup.log 2>&1
 
-# Monitor every 5 minutes
+# Health/monitor sweep every 5 minutes. This is the ops signal for a degraded
+# API or a stale backup; it exits non-zero when unhealthy so the log is the
+# alert trail (log: monitor.log).
 */5 * * * * /opt/blueprint/scripts/monitor.sh >> /opt/blueprint/logs/monitor.log 2>&1
 
-# SSL renewal check weekly
+# TLS renewal check, weekly on Sunday at 04:00. certbot --quiet only writes on
+# renewal, and the deploy hook reloads nginx so the new certificate is served
+# (log: certbot.log).
 0 4 * * 0 certbot renew --quiet --deploy-hook "systemctl reload nginx" >> /opt/blueprint/logs/certbot.log 2>&1
 
-# Log cleanup monthly (keep 30 days)
-0 3 1 * * find /opt/blueprint/logs -name "*.log" -mtime +30 -delete
+# Log rotation, monthly on the 1st at 03:00. Keeps 30 days of the per-duty logs
+# above; runs after backup so a same-day dump is not removed (log: cleanup.log).
+0 3 1 * * find /opt/blueprint/logs -name "*.log" -mtime +30 -delete >> /opt/blueprint/logs/cleanup.log 2>&1

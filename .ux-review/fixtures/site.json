@@ -1,0 +1,65 @@
+[
+  {
+    "match": "GET /api/v1/features",
+    "note": "deterministic baseline: every module enabled, so no catalogued screen is hidden by a flag",
+    "body": [
+      { "id": 1, "key": "store_enabled", "enabled": true },
+      { "id": 2, "key": "blog_enabled", "enabled": true },
+      { "id": 3, "key": "waitlist_enabled", "enabled": true },
+      { "id": 4, "key": "pwa_enabled", "enabled": true },
+      { "id": 5, "key": "ai_blog_enabled", "enabled": true },
+      { "id": 6, "key": "linktree_enabled", "enabled": true },
+      { "id": 7, "key": "brand_kit_enabled", "enabled": true },
+      { "id": 8, "key": "helper_boxes_enabled", "enabled": true },
+      { "id": 9, "key": "pix_auto_enabled", "enabled": true },
+      { "id": 10, "key": "pix_manual_enabled", "enabled": true },
+      { "id": 11, "key": "email_auto_enabled", "enabled": true },
+      { "id": 12, "key": "banners_enabled", "enabled": true },
+      { "id": 13, "key": "theme_enabled", "enabled": true },
+      { "id": 14, "key": "payments_stripe", "enabled": true },
+      { "id": 15, "key": "payments_pix", "enabled": true }
+    ]
+  },
+  {
+    "match": "GET /api/v1/brand-kit",
+    "note": "no colour overrides: the review baseline is the token palette in frontend/src/styles",
+    "body": { "logo_url": null, "favicon_url": null }
+  },
+  {
+    "match": "GET /api/v1/legal",
+    "body": [
+      { "slug": "terms", "title": "Terms of Service" },
+      { "slug": "privacy", "title": "Privacy Policy" }
+    ]
+  },
+  {
+    "match": "GET /api/v1/legal/:slug",
+    "body": {
+      "slug": "terms",
+      "title": "Terms of Service",
+      "content": "These terms describe the deterministic fixture used by the UX review pipeline."
+    },
+    "states": {
+      "error": { "status": 500, "body": { "error": "legal page unavailable", "code": "LEGAL_ERROR" } }
+    }
+  },
+  {
+    "match": "GET /api/v1/linktree",
+    "body": [
+      { "id": "l-1", "title": "Blueprint documentation", "url": "https://example.test/docs", "icon": "fas fa-book", "is_active": true, "order_index": 1 },
+      { "id": "l-2", "title": "Status page", "url": "https://example.test/status", "icon": null, "is_active": true, "order_index": 2 }
+    ],
+    "states": { "empty": { "body": [] } }
+  },
+  {
+    "match": "GET /api/v1/waitlist",
+    "body": [
+      { "id": "w-1", "email": "early@blueprint.test", "name": "Early Bird", "source": "landing", "created_at": "2026-01-01T00:00:00Z" }
+    ],
+    "states": {
+      "empty": { "body": [] },
+      "error": { "status": 500, "body": { "error": "waitlist unavailable", "code": "WAITLIST_ERROR" } }
+    }
+  },
+  { "match": "POST /api/v1/waitlist", "body": { "ok": true } }
+]

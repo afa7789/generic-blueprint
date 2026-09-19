@@ -24,10 +24,10 @@ func (h *LegalHandler) GetBySlug(c *fiber.Ctx) error {
 	slug := c.Params("slug")
 	page, err := h.pages.FindBySlug(c.Context(), slug)
 	if err != nil {
-		return c.Status(404).JSON(fiber.Map{"error": "page not found"})
+		return domain.ErrNotFound
 	}
 	if !page.IsActive {
-		return c.Status(404).JSON(fiber.Map{"error": "page not found"})
+		return domain.ErrNotFound
 	}
 	return c.JSON(page)
 }
@@ -41,7 +41,7 @@ func (h *LegalHandler) GetBySlug(c *fiber.Ctx) error {
 func (h *LegalHandler) ListActive(c *fiber.Ctx) error {
 	pages, err := h.pages.List(c.Context(), true)
 	if err != nil {
-		return c.Status(500).JSON(fiber.Map{"error": "failed to fetch pages"})
+		return err
 	}
 	// Return only slug and title for footer links
 	type pageLink struct {
@@ -64,7 +64,7 @@ func (h *LegalHandler) ListActive(c *fiber.Ctx) error {
 func (h *LegalHandler) AdminList(c *fiber.Ctx) error {
 	pages, err := h.pages.List(c.Context(), false)
 	if err != nil {
-		return c.Status(500).JSON(fiber.Map{"error": "failed to fetch pages"})
+		return err
 	}
 	return c.JSON(fiber.Map{"data": pages})
 }
@@ -79,13 +79,13 @@ func (h *LegalHandler) AdminList(c *fiber.Ctx) error {
 func (h *LegalHandler) AdminCreate(c *fiber.Ctx) error {
 	var page domain.LegalPage
 	if err := c.BodyParser(&page); err != nil {
-		return c.Status(400).JSON(fiber.Map{"error": "invalid request"})
+		return domain.ErrInvalidInput
 	}
 	if page.Slug == "" || page.Title == "" {
-		return c.Status(400).JSON(fiber.Map{"error": "slug and title are required"})
+		return fiber.NewError(fiber.StatusBadRequest, "slug and title are required")
 	}
 	if err := h.pages.Create(c.Context(), &page); err != nil {
-		return c.Status(500).JSON(fiber.Map{"error": "failed to create page"})
+		return err
 	}
 	return c.Status(201).JSON(page)
 }
@@ -103,11 +103,11 @@ func (h *LegalHandler) AdminUpdate(c *fiber.Ctx) error {
 	id := c.Params("id")
 	var page domain.LegalPage
 	if err := c.BodyParser(&page); err != nil {
-		return c.Status(400).JSON(fiber.Map{"error": "invalid request"})
+		return domain.ErrInvalidInput
 	}
 	page.ID = id
 	if err := h.pages.Update(c.Context(), &page); err != nil {
-		return c.Status(500).JSON(fiber.Map{"error": "failed to update page"})
+		return err
 	}
 	return c.JSON(page)
 }
@@ -123,7 +123,7 @@ func (h *LegalHandler) AdminUpdate(c *fiber.Ctx) error {
 func (h *LegalHandler) AdminDelete(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if err := h.pages.Delete(c.Context(), id); err != nil {
-		return c.Status(500).JSON(fiber.Map{"error": "failed to delete page"})
+		return err
 	}
 	return c.JSON(fiber.Map{"deleted": true})
 }

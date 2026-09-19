@@ -125,7 +125,9 @@ else
 fi
 
 info "Creating application directories..."
-for dir in api health frontend backups uploads logs scripts; do
+# Releases live under releases/<sha>/ and are activated through the `current`
+# symlink; there is no mutable api/health/frontend copy to keep in sync.
+for dir in backups uploads logs scripts releases releases/incoming; do
   mkdir -p "/opt/blueprint/${dir}"
 done
 chown -R blueprint:blueprint /opt/blueprint
@@ -135,7 +137,7 @@ info "Directories ready under /opt/blueprint/"
 # Systemd units
 # ---------------------------------------------------------------------------
 info "Installing Blueprint systemd units..."
-for svc in blueprint-api blueprint-health; do
+for svc in blueprint-api blueprint-health blueprint-worker; do
   SRC="${SCRIPT_DIR}/systemd/${svc}.service"
   DST="/etc/systemd/system/${svc}.service"
   if [[ -f "$SRC" ]]; then
@@ -163,6 +165,7 @@ echo "    - No Redis server installed (run setup-vps.sh or apt install redis-ser
 echo "    - No .env.production written"
 echo "    - Blueprint services are installed but NOT enabled/started"
 echo ""
-echo "  Deploy binaries, then:"
-echo "    systemctl enable --now blueprint-api blueprint-health"
+echo "  Promote a release, then enable the services:"
+echo "    /opt/blueprint/scripts/deploy-native.sh <sha>"
+echo "    systemctl enable --now blueprint-api blueprint-health blueprint-worker"
 echo ""

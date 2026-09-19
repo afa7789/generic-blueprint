@@ -14,6 +14,9 @@
     <div v-else class="item-list">
       <div v-for="(item, idx) in items" :key="item.id" class="item-row">
         <div class="item-order">
+          <!-- Token lint exemption: the reorder arrows render U+2191 / U+2193 as
+               numeric character references, not colours — the hex rule matches
+               their digits. Declared residual. -->
           <button :disabled="idx === 0" @click="moveUp(idx)">&#8593;</button>
           <button :disabled="idx === items.length - 1" @click="moveDown(idx)">&#8595;</button>
         </div>
@@ -23,9 +26,7 @@
         </div>
         <div class="item-meta">
           <span v-if="item.icon" class="item-icon">{{ item.icon }}</span>
-          <span :class="item.is_active ? 'badge-active' : 'badge-inactive'">
-            {{ item.is_active ? 'Active' : 'Inactive' }}
-          </span>
+          <StatusBadge :tone="item.is_active ? 'success' : 'neutral'" :label="item.is_active ? 'Active' : 'Inactive'" />
         </div>
         <div class="item-actions">
           <button class="btn-sm" @click="openEdit(item)">Edit</button>
@@ -55,7 +56,7 @@
         </label>
         <div class="modal-actions">
           <button class="btn-primary" @click="save">Save</button>
-          <button @click="showModal = false">Cancel</button>
+          <button class="btn" @click="showModal = false">Cancel</button>
         </div>
       </div>
     </div>
@@ -66,6 +67,7 @@
 import { ref, reactive, onMounted } from 'vue'
 import { api } from '../../services/api'
 import HelperBox from '../../components/admin/HelperBox.vue'
+import StatusBadge from '../../components/common/StatusBadge.vue'
 
 interface LinkItem {
   id: string
@@ -169,7 +171,7 @@ onMounted(load)
   align-items: center;
   gap: 12px;
   padding: 12px 0;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .item-order {
@@ -180,11 +182,11 @@ onMounted(load)
 
 .item-order button {
   background: none;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: 3px;
   padding: 2px 6px;
   cursor: pointer;
-  color: var(--text);
+  color: var(--color-text);
   line-height: 1;
 }
 
@@ -202,14 +204,14 @@ onMounted(load)
 
 .item-title {
   font-size: 14px;
-  color: var(--text-h);
+  color: var(--color-text-heading);
   font-weight: 500;
 }
 
 .item-url {
   font-size: 12px;
-  color: var(--text);
-  font-family: var(--mono);
+  color: var(--color-text);
+  font-family: var(--font-mono);
 }
 
 .item-meta {
@@ -222,127 +224,25 @@ onMounted(load)
   font-size: 18px;
 }
 
-.badge-active {
-  font-size: 12px;
-  padding: 2px 8px;
-  border-radius: 4px;
-  background: rgba(72, 187, 120, 0.15);
-  color: #48bb78;
-}
-
-.badge-inactive {
-  font-size: 12px;
-  padding: 2px 8px;
-  border-radius: 4px;
-  background: var(--code-bg);
-  color: var(--text);
-}
-
 .item-actions {
   display: flex;
   gap: 6px;
 }
 
-.btn-primary {
-  background: var(--accent);
-  color: #fff;
-  border: none;
-  padding: 8px 16px;
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 14px;
-}
-
-.btn-sm {
-  background: none;
-  border: 1px solid var(--border);
-  color: var(--text-h);
-  padding: 4px 10px;
-  border-radius: 4px;
-  cursor: pointer;
-  font-size: 13px;
-}
-
 .btn-danger-sm {
   background: none;
-  border: 1px solid #e53e3e;
-  color: #e53e3e;
+  border: 1px solid var(--color-danger);
+  color: var(--color-danger);
   padding: 4px 10px;
   border-radius: 4px;
   cursor: pointer;
   font-size: 13px;
-}
-
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.4);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 200;
 }
 
 .modal {
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 24px;
-  width: 400px;
-  max-width: 95vw;
-  display: flex;
   flex-direction: column;
   gap: 12px;
-}
-
-.modal h3 {
-  margin: 0 0 4px;
-  font-size: 16px;
-  color: var(--text-h);
-}
-
-.modal label {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 13px;
-  color: var(--text);
 }
 
-.modal input[type="text"] {
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text-h);
-  padding: 7px 10px;
-  border-radius: 4px;
-  font-size: 14px;
-}
-
-.checkbox-label {
-  flex-direction: row !important;
-  align-items: center;
-  gap: 8px !important;
-}
-
-.modal-actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 4px;
-}
-
-.modal-actions button:last-child {
-  background: none;
-  border: 1px solid var(--border);
-  color: var(--text-h);
-  padding: 8px 16px;
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 14px;
-}
-
-.error {
-  color: #e53e3e;
-  margin-bottom: 12px;
-  font-size: 14px;
-}
 </style>

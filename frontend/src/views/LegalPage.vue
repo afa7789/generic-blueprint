@@ -56,19 +56,19 @@ watch(() => route.params.slug, (slug) => { if (slug) loadPage(slug as string) })
 
 .content {
   line-height: 1.7;
-  color: var(--text);
+  color: var(--color-text);
 }
 
 .content :deep(h2) {
   font-size: 24px;
   margin: 32px 0 12px;
-  color: var(--text-h);
+  color: var(--color-text-heading);
 }
 
 .content :deep(h3) {
   font-size: 18px;
   margin: 24px 0 8px;
-  color: var(--text-h);
+  color: var(--color-text-heading);
 }
 
 .content :deep(p) {
@@ -87,21 +87,21 @@ watch(() => route.params.slug, (slug) => { if (slug) loadPage(slug as string) })
 .status {
   text-align: center;
   padding: 48px 0;
-  color: var(--text);
+  color: var(--color-text);
 }
 
 .status.error {
-  color: #ef4444;
+  color: var(--color-danger);
 }
 
 .back {
   margin-top: 48px;
   padding-top: 24px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--color-border);
 }
 
 .back a {
-  color: var(--accent);
+  color: var(--color-accent);
   text-decoration: none;
   font-size: 14px;
 }

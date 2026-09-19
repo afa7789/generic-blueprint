@@ -19,7 +19,7 @@
         </button>
       </li>
     </ul>
-    <p v-else class="empty">No saved cards.</p>
+    <EmptyState v-else title="No saved cards." icon="fa-credit-card" />
 
     <div v-if="addMessage" class="info">{{ addMessage }}</div>
     <div v-if="deleteError" class="error">{{ deleteError }}</div>
@@ -31,6 +31,7 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { api, ApiError } from '../../services/api'
+import EmptyState from '../../components/common/EmptyState.vue'
 
 interface Card {
   id: string
@@ -113,9 +114,9 @@ h2 {
   align-items: center;
   gap: 12px;
   padding: 12px 16px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: 8px;
-  background: var(--bg);
+  background: var(--color-surface);
 }
 
 .card-brand {
@@ -133,18 +134,12 @@ h2 {
 
 .card-exp {
   font-size: 13px;
-  color: var(--text);
-}
-
-.empty {
-  color: var(--text);
-  font-size: 14px;
-  margin: 0 0 16px;
+  color: var(--color-text);
 }
 
 .notice {
-  background: #fef3c722;
-  border-left: 3px solid #d97706;
+  background: var(--color-warning-bg);
+  border-left: 3px solid var(--color-warning);
   padding: 10px 14px;
   border-radius: 0 6px 6px 0;
   font-size: 14px;
@@ -152,38 +147,9 @@ h2 {
 }
 
 .info {
-  color: var(--text);
+  color: var(--color-text);
   font-size: 14px;
   margin-bottom: 8px;
 }
 
-.error {
-  color: var(--error, #dc2626);
-  font-size: 14px;
-  margin-bottom: 8px;
-}
-
-.btn {
-  padding: 6px 14px;
-  border-radius: 6px;
-  border: none;
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 500;
-}
-
-.btn-primary {
-  background: var(--accent);
-  color: #fff;
-}
-
-.btn-danger {
-  background: #dc262622;
-  color: #dc2626;
-}
-
-.btn:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
 </style>

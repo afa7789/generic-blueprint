@@ -1,0 +1,1683 @@
+# work-dag.yaml — DAG executável para alinhar o blueprint à feature-graph.yaml
+# Ordem: resolve contradições de comportamento fundamental, desbloqueia dependentes, corrige,
+# completa, restaura verificação, sincroniza docs, remove obsoleto, depois melhorias.
+# Tarefas no mesmo `wave` são independentes e podem rodar em paralelo.
+# Cada tarefa deixa a área afetada em estado válido e verificável.
+
+schema: work-dag/v1
+generated: '2026-09-18'
+source_spec: feature-graph.yaml
+source_audit: feature-gaps.yaml
+waves:
+- - T-08
+  - T-09
+  - T-15
+  - T-17
+  - T-19
+  - T-21
+  - T-24
+  - T-27
+  - T-31
+  - T-33
+  - T-34
+  - T-37
+  - T-40
+  - T-41
+  - T-46
+  - T-48
+  - T-51
+- - T-01
+  - T-04
+  - T-07
+  - T-10
+  - T-12
+  - T-18
+  - T-20
+  - T-23
+  - T-25
+  - T-28
+  - T-30
+  - T-32
+  - T-35
+  - T-36
+  - T-38
+  - T-39
+  - T-42
+  - T-43
+  - T-44
+  - T-45
+  - T-47
+  - T-49
+  - T-52
+  - T-55
+- - T-02
+  - T-03
+  - T-05
+  - T-06
+  - T-11
+  - T-13
+  - T-16
+  - T-22
+  - T-26
+  - T-29
+  - T-50
+  - T-53
+  - T-54
+  - T-56
+- - T-14
+tasks:
+- id: T-01
+  objective: Implementar abstração de envio de e-mail transacional
+  affected_features:
+  - FEAT-001
+  relevant_findings:
+  - GAP-001 INCOMPLETE
+  areas:
+  - backend/kit/email/**
+  - backend/pkg/config/config.go
+  dependencies:
+  - T-51
+  acceptance_criteria:
+  - 'FEAT-001: Enviar e-mail é uma chamada de interface única; implementação NoOp não falha em dev.'
+  - 'FEAT-001: Mensagem MIME com texto+HTML+anexo é construída sem servidor SMTP (teste unitário).'
+  - 'A primitiva nasce dentro de um módulo de kit: zero import de backend/internal/**, config por struct
+    explícita, sem variável global de pacote.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'astral_project :: smtp-mailer :: '
+  - 'eapbuild :: eap-email-sender-abstraction :: '
+  - 'umcentavo_monorepo :: UCM-016 :: '
+  estimated_scope: small
+- id: T-02
+  objective: Restaurar reset de senha e verificação de e-mail reais
+  affected_features:
+  - FEAT-002
+  - FEAT-003
+  relevant_findings:
+  - GAP-002 BLOCKER
+  - GAP-003 INCORRECT
+  areas:
+  - backend/internal/handlers/auth.go
+  - backend/pkg/database/redis.go
+  - frontend/src/views/ForgotPassword.vue
+  dependencies:
+  - T-01
+  acceptance_criteria:
+  - 'FEAT-002: POST /auth/forgot-password cria token com TTL e dispara e-mail via FEAT-001.'
+  - 'FEAT-002: POST /auth/reset-password com token válido troca o hash da senha e invalida tokens; token
+    reutilizado falha.'
+  - 'FEAT-003: Registro cria token de verificação e envia e-mail.'
+  - 'FEAT-003: Com a flag ligada, login de conta não verificada é bloqueado; consumir o token libera o
+    login.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'astral_project :: password-reset-real :: '
+  - 'blueprint :: email-verification-stub :: '
+  - 'astral_project :: smtp-mailer :: '
+  estimated_scope: medium
+- id: T-03
+  objective: Mover o envio de e-mail para worker assíncrono
+  affected_features:
+  - FEAT-004
+  relevant_findings:
+  - GAP-004 INCOMPLETE
+  areas:
+  - backend/cmd/*-worker/**
+  - backend/pkg/email/**
+  dependencies:
+  - T-01
+  - T-12
+  acceptance_criteria:
+  - 'FEAT-004: A resposta HTTP de um endpoint que dispara e-mail retorna antes do envio efetivo.'
+  - 'FEAT-004: Falha do provedor não altera o status HTTP e é retentada pelo worker.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'eapbuild :: eap-notify-worker-decoupling :: '
+  estimated_scope: small
+- id: T-04
+  objective: Bloquear boot inseguro e redigir segredos nos logs
+  affected_features:
+  - FEAT-005
+  - FEAT-006
+  relevant_findings:
+  - GAP-005 INCOMPLETE
+  - GAP-006 IMPROVEMENT
+  areas:
+  - backend/pkg/config/config.go
+  - backend/pkg/logger/**
+  - backend/cmd/server/main.go
+  dependencies:
+  - T-27
+  acceptance_criteria:
+  - 'FEAT-005: Boot com ENV=production e JWT_SECRET default aborta com erro explícito.'
+  - 'FEAT-005: Boot de desenvolvimento continua funcionando sem os segredos de produção.'
+  - 'FEAT-006: Log de requisição com token em query string não contém o token em claro.'
+  - 'FEAT-006: Redação é verificada por teste unitário do logger.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'astral_project :: prod-config-gate :: '
+  - 'astral_project :: redacting-logger :: '
+  estimated_scope: small
+- id: T-05
+  objective: Expor API pública versionada com API keys de escopo
+  affected_features:
+  - FEAT-007
+  relevant_findings:
+  - GAP-007 INCOMPLETE
+  areas:
+  - backend/internal/handlers/**
+  - backend/pkg/middleware/**
+  - backend/migrations/**
+  dependencies:
+  - T-04
+  acceptance_criteria:
+  - 'FEAT-007: Chamada à API pública com API key válida de escopo X autoriza apenas rotas de escopo X.'
+  - 'FEAT-007: Key revogada retorna 401; ausência de cookie de sessão não impede o acesso autenticado
+    por key.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'astral_project :: external-rest-api-apikeys :: '
+  estimated_scope: medium
+- id: T-06
+  objective: Adicionar sistema de convites com token assinado
+  affected_features:
+  - FEAT-008
+  relevant_findings:
+  - GAP-008 INCOMPLETE
+  areas:
+  - backend/internal/handlers/**
+  - backend/migrations/**
+  dependencies:
+  - T-01
+  acceptance_criteria:
+  - 'FEAT-008: Convite gera token assinado com expiração e envia e-mail.'
+  - 'FEAT-008: Resgate aplica papel/plano e marca o convite como usado; segundo resgate falha.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'astral_project :: invite-system :: '
+  estimated_scope: small
+- id: T-07
+  objective: Rate limit por tier e endurecimento do limitador
+  affected_features:
+  - FEAT-009
+  - FEAT-010
+  relevant_findings:
+  - GAP-009 INCOMPLETE
+  - GAP-010 INCOMPLETE
+  areas:
+  - backend/pkg/middleware/ratelimit.go
+  - backend/migrations/**
+  dependencies:
+  - T-08
+  acceptance_criteria:
+  - 'FEAT-009: Requisição que excede a janela mensal é rejeitada mesmo estando dentro da janela por minuto.'
+  - 'FEAT-009: Teto vitalício bloqueia definitivamente após o limite.'
+  - 'FEAT-010: Resposta 429 inclui Retry-After coerente com a janela.'
+  - 'FEAT-010: Chave de rate limit não contém e-mail/telefone em claro.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'astral_project :: tiered-ratelimits :: '
+  - 'eapbuild :: eap-ratelimit-hardening :: '
+  estimated_scope: medium
+- id: T-08
+  objective: Fazer as security settings valerem e cobrir CSRF/CSP
+  affected_features:
+  - FEAT-011
+  - FEAT-012
+  - FEAT-032
+  relevant_findings:
+  - GAP-011 INCORRECT
+  - GAP-012 INCOMPLETE
+  - GAP-032 INCORRECT
+  areas:
+  - backend/internal/handlers/auth.go
+  - backend/internal/handlers/security.go
+  - backend/pkg/middleware/security.go
+  - nginx/default.conf
+  dependencies: []
+  acceptance_criteria:
+  - 'FEAT-011: max_login_attempts excedido bloqueia novos logins pelo login_lock_duration configurado.'
+  - 'FEAT-011: Senha menor que password_min_length é rejeitada no registro e na troca.'
+  - 'FEAT-012: Requisição de mutação sem token CSRF/origem válida é rejeitada.'
+  - 'FEAT-012: Requisições seguras (GET) não exigem token.'
+  - 'FEAT-032: Resposta HTTP inclui CSP; endpoints e assets reais do app não são bloqueados em modo report-only.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'blueprint :: brute-force-dead-settings :: '
+  - 'umcentavo_monorepo :: UCM-032 :: '
+  - 'umcentavo_monorepo :: UCM-030 :: '
+  - 'blueprint :: security-headers :: '
+  - 'astral_project :: csrf-audit-applog-middlewares :: '
+  estimated_scope: medium
+- id: T-09
+  objective: Centralizar autorização por posse e isolar tenant com RLS
+  affected_features:
+  - FEAT-013
+  - FEAT-014
+  relevant_findings:
+  - GAP-013 INCOMPLETE
+  - GAP-014 INCOMPLETE
+  areas:
+  - backend/pkg/middleware/**
+  - backend/internal/infrastructure/adapter.go
+  - backend/migrations/**
+  dependencies: []
+  acceptance_criteria:
+  - 'FEAT-013: Identificador de recurso de terceiro retorna 404 e não 403, sem revelar existência.'
+  - 'FEAT-013: Helper é único ponto de checagem de posse usado pelos handlers de recurso.'
+  - 'FEAT-014: Consulta de tenant A nunca retorna linha de tenant B, comprovado por teste de isolamento.'
+  - 'FEAT-014: Requisição sem tenant resolvido é rejeitada.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'eapbuild :: eap-owner-mask-helper :: '
+  - 'eapbuild :: eap-rls-multitenant :: '
+  - 'umcentavo_monorepo :: UCM-012 :: '
+  estimated_scope: large
+- id: T-10
+  objective: Suportar impersonação auditada e viewer público por token
+  affected_features:
+  - FEAT-015
+  - FEAT-101
+  relevant_findings:
+  - GAP-015 INCOMPLETE
+  - GAP-101 INCOMPLETE
+  areas:
+  - backend/internal/handlers/**
+  - frontend/src/router/index.ts
+  - frontend/src/views/**
+  dependencies:
+  - T-09
+  acceptance_criteria:
+  - 'FEAT-015: Sessão impersonada não consegue concluir operação de escrita.'
+  - 'FEAT-015: Impersonação registra ator, alvo e janela no audit trail.'
+  - 'FEAT-101: Token válido dá acesso de leitura à página sem sessão autenticada.'
+  - 'FEAT-101: Token não concede escrita nem acesso a outros recursos.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'umcentavo_monorepo :: UCM-031 :: '
+  - 'umcentavo_monorepo :: UCM-013 :: '
+  - 'eapbuild :: public-share-viewer :: '
+  - 'eapbuild :: eap-viewer-context :: '
+  estimated_scope: medium
+- id: T-11
+  objective: Aplicar limites de corpo por rota e hook de antivírus
+  affected_features:
+  - FEAT-016
+  - FEAT-017
+  relevant_findings:
+  - GAP-016 IMPROVEMENT
+  - GAP-017 INCOMPLETE
+  areas:
+  - backend/pkg/middleware/security.go
+  - backend/pkg/storage/**
+  dependencies:
+  - T-18
+  acceptance_criteria:
+  - 'FEAT-016: Rota de upload aceita payload grande que a rota JSON rejeita.'
+  - 'FEAT-016: Limite global por env permanece como teto.'
+  - 'FEAT-017: Arquivo com assinatura maliciosa conhecida é rejeitado no commit do upload.'
+  - 'FEAT-017: Com scanner desabilitado o sistema opera em NoOp sem falhar.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'eapbuild :: eap-per-route-body-limit :: '
+  - 'eapbuild :: eap-clamav-scanner :: '
+  estimated_scope: small
+- id: T-12
+  objective: Introduzir runtime de job assíncrono com fila e workers
+  affected_features:
+  - FEAT-020
+  - FEAT-021
+  - FEAT-022
+  relevant_findings:
+  - GAP-020 INCOMPLETE
+  - GAP-021 INCOMPLETE
+  - GAP-022 INCOMPLETE
+  areas:
+  - backend/kit/queue/**
+  - backend/cmd/**
+  - scripts/systemd/**
+  dependencies:
+  - T-51
+  acceptance_criteria:
+  - 'FEAT-020: Processo HTTP não executa trabalho pesado inline; trabalho é consumido por worker separado.'
+  - 'FEAT-020: Streams e consumer groups existem no boot e o boot é idempotente (reexecução não falha).'
+  - 'FEAT-021: Mensagem pendente deixada por worker morto é reivindicada e processada no próximo boot.'
+  - 'FEAT-021: Teste com Redis embutido cobre órfão único, múltiplos consumidores e PEL vazio.'
+  - 'FEAT-022: Mensagem que falha sempre é movida para dead-letter e não trafega em loop.'
+  - 'FEAT-022: Concorrência do worker respeita o env, com clamp 1..16.'
+  - 'A primitiva nasce dentro de um módulo de kit: zero import de backend/internal/**, config por struct
+    explícita, sem variável global de pacote.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'eapbuild :: eap-multi-worker-pipeline :: '
+  - 'astral_project :: asynq-job-runtime :: '
+  - 'eapbuild :: eap-stream-pel-recovery :: '
+  - 'eapbuild :: eap-xack-anyway :: '
+  - 'eapbuild :: eap-worker-concurrency-slots :: '
+  estimated_scope: large
+- id: T-13
+  objective: Persistir estado de job e reconciliar execuções travadas
+  affected_features:
+  - FEAT-023
+  relevant_findings:
+  - GAP-023 INCOMPLETE
+  areas:
+  - backend/internal/handlers/jobs.go
+  - backend/migrations/**
+  - backend/cmd/server/main.go
+  dependencies:
+  - T-12
+  acceptance_criteria:
+  - 'FEAT-023: Job travado cujo artefato já existe é marcado concluído pelo sweep, sem reprocessar.'
+  - 'FEAT-023: Job falho permanente não é reenfileirado pelo sweep.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'eapbuild :: eap-durable-job-state :: '
+  - 'astral_project :: job-autoheal-reconciler :: '
+  - 'eapbuild :: eap-reconcile-sweeper :: '
+  estimated_scope: medium
+- id: T-14
+  objective: Tornar o pipeline multi-estágio idempotente e cacheável
+  affected_features:
+  - FEAT-024
+  - FEAT-128
+  relevant_findings:
+  - GAP-024 INCOMPLETE
+  - GAP-128 INCOMPLETE
+  areas:
+  - backend/internal/**/pipeline*.go
+  - backend/internal/**/cache/**
+  dependencies:
+  - T-13
+  acceptance_criteria:
+  - 'FEAT-024: Reexecutar o pipeline com o mesmo input reaproveita estágios concluídos.'
+  - 'FEAT-024: Mudar a versão do catálogo invalida o cache do estágio afetado.'
+  - 'FEAT-128: Alterar texto de prompt sem bump de versão falha o gate.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'astral_project :: idempotent-stage-pipeline :: '
+  - 'astral_project :: per-request-stage-repo :: '
+  - 'astral_project :: prompt-version-hash-gate :: '
+  estimated_scope: large
+- id: T-15
+  objective: 'Endurecer migrations: rollback, lock e suíte de teste'
+  affected_features:
+  - FEAT-025
+  - FEAT-036
+  - FEAT-071
+  - FEAT-129
+  relevant_findings:
+  - GAP-025 INCOMPLETE
+  - GAP-036 INCOMPLETE
+  - GAP-071 INCOMPLETE
+  - GAP-129 INCOMPLETE
+  areas:
+  - backend/migrations/**
+  - backend/pkg/database/**
+  - backend/migrations_test/**
+  dependencies: []
+  acceptance_criteria:
+  - 'FEAT-025: Rodar um binário antigo contra schema novo não quebra leitura/escrita do caminho crítico.'
+  - 'FEAT-025: Procedimento de rollback documentado executa sem migração destrutiva.'
+  - 'FEAT-036: Duas instâncias concorrentes não aplicam a mesma migration.'
+  - 'FEAT-036: Falha em um arquivo não deixa transação parcial aplicada.'
+  - 'FEAT-071: Suíte aplica up→down→up em Postgres efêmero e valida o schema final.'
+  - 'FEAT-071: Backfill é validado por round-trip de dados.'
+  - 'FEAT-129: Query exportada inválida contra o schema real é detectada.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'eapbuild :: eap-migration-rollback-tolerance :: '
+  - 'eapbuild :: eap-migration-ahead-tolerance :: '
+  - 'umcentavo_monorepo :: UCM-011 :: '
+  - 'eapbuild :: eap-migrations-testcontainers :: '
+  - 'umcentavo_monorepo :: UCM-035 :: '
+  - 'astral_project :: integration-harness-testcontainers :: '
+  - 'eapbuild :: eap-sql-explain-test :: '
+  estimated_scope: medium
+- id: T-16
+  objective: Adicionar crons de retenção e GC de object storage
+  affected_features:
+  - FEAT-026
+  relevant_findings:
+  - GAP-026 INCOMPLETE
+  areas:
+  - backend/internal/handlers/jobs.go
+  - backend/pkg/storage/**
+  dependencies:
+  - T-12
+  - T-18
+  acceptance_criteria:
+  - 'FEAT-026: Cron remove blobs sem referência e registra contagem por execução.'
+  - 'FEAT-026: Registro expirado é purgado conforme política declarada.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'eapbuild :: eap-retention-crons :: '
+  estimated_scope: small
+- id: T-17
+  objective: Namespacear cache por identidade com TTL por janela de negócio
+  affected_features:
+  - FEAT-027
+  relevant_findings:
+  - GAP-027 INCOMPLETE
+  areas:
+  - backend/pkg/database/redis.go
+  dependencies: []
+  acceptance_criteria:
+  - 'FEAT-027: Cache de dado por usuário nunca é servido para outro usuário.'
+  - 'FEAT-027: TTL muda conforme a janela de negócio declarada.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'umcentavo_monorepo :: UCM-028 :: '
+  - 'astral_project :: public-anon-endpoints-redis-cache :: '
+  estimated_scope: small
+- id: T-18
+  objective: Abstrair object storage e implementar upload em duas fases
+  affected_features:
+  - FEAT-028
+  - FEAT-029
+  - FEAT-030
+  - FEAT-097
+  relevant_findings:
+  - GAP-028 INCOMPLETE
+  - GAP-029 INCOMPLETE
+  - GAP-030 INCOMPLETE
+  - GAP-097 INCOMPLETE
+  areas:
+  - backend/kit/storage/**
+  - backend/internal/domain/storage.go
+  - backend/internal/handlers/admin.go
+  dependencies:
+  - T-51
+  acceptance_criteria:
+  - 'FEAT-028: Mesma interface opera com backend local e S3-compatível, verificado por contrato.'
+  - 'FEAT-028: Objeto ausente retorna ''não encontrado'' e não erro genérico.'
+  - 'FEAT-029: Commit de upload com hash já existente não duplica objeto.'
+  - 'FEAT-029: PUT do browser ocorre direto no storage, sem tráfego do binário da API.'
+  - 'FEAT-030: Objeto é imutável: sobrescrever o mesmo hash é no-op.'
+  - 'FEAT-030: Objeto em quarentena não é servido publicamente até liberação.'
+  - 'FEAT-097: Upload grande mostra progresso, pode ser cancelado e não passa pelo binário da API.'
+  - 'A primitiva nasce dentro de um módulo de kit: zero import de backend/internal/**, config por struct
+    explícita, sem variável global de pacote.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'eapbuild :: eap-object-store-abstraction :: '
+  - 'umcentavo_monorepo :: UCM-022 :: '
+  - 'astral_project :: storage-abstraction-cleanup :: '
+  - 'eapbuild :: eap-two-phase-upload :: '
+  - 'eapbuild :: eap-immutable-blob-quarantine :: '
+  - 'eapbuild :: upload-pipeline :: '
+  estimated_scope: large
+- id: T-19
+  objective: Guardar token de confirmação apenas em memória
+  affected_features:
+  - FEAT-031
+  relevant_findings:
+  - GAP-031 INCOMPLETE
+  areas:
+  - backend/internal/handlers/**
+  dependencies: []
+  acceptance_criteria:
+  - 'FEAT-031: Token de confirmação é devolvido uma única vez e expira; não é persistido em disco nem
+    banco.'
+  - 'FEAT-031: Uso concorrente do mesmo token resulta em um único sucesso.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'eapbuild :: upload-reservation-token-memory-only :: '
+  - 'eapbuild :: eap-pending-op-ttl-store :: '
+  estimated_scope: small
+- id: T-20
+  objective: Agendar refresh concorrente de materialized views
+  affected_features:
+  - FEAT-035
+  relevant_findings:
+  - GAP-035 INCOMPLETE
+  areas:
+  - backend/internal/handlers/jobs.go
+  - backend/migrations/**
+  dependencies:
+  - T-15
+  acceptance_criteria:
+  - 'FEAT-035: Refresh agendado usa CONCURRENTLY e não bloqueia leitura.'
+  - 'FEAT-035: Falha de refresh emite métrica e mantém a view anterior.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'umcentavo_monorepo :: UCM-008 :: '
+  estimated_scope: small
+- id: T-21
+  objective: Encapsular provedores externos com circuit breaker
+  affected_features:
+  - FEAT-037
+  relevant_findings:
+  - GAP-037 INCOMPLETE
+  areas:
+  - backend/pkg/**/httpx/**
+  dependencies: []
+  acceptance_criteria:
+  - 'FEAT-037: Provedor em falha consecutiva abre circuito e para de ser chamado.'
+  - 'FEAT-037: HTTP 429 do provedor respeita o backoff tipado.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'umcentavo_monorepo :: UCM-021 :: '
+  - 'astral_project :: httpx-transport :: '
+  estimated_scope: medium
+- id: T-22
+  objective: Garantir notificação at-most-once por evento
+  affected_features:
+  - FEAT-038
+  relevant_findings:
+  - GAP-038 INCOMPLETE
+  areas:
+  - backend/pkg/**
+  - backend/migrations/**
+  dependencies:
+  - T-12
+  acceptance_criteria:
+  - 'FEAT-038: Reentrega do mesmo evento não gera segunda notificação.'
+  - 'FEAT-038: Marcador de idempotência sobrevive a restart do worker.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'umcentavo_monorepo :: UCM-026 :: '
+  estimated_scope: small
+- id: T-23
+  objective: Streaming ETL idempotente para importação de dados
+  affected_features:
+  - FEAT-039
+  relevant_findings:
+  - GAP-039 INCOMPLETE
+  areas:
+  - backend/cmd/**
+  - backend/internal/**
+  dependencies:
+  - T-15
+  acceptance_criteria:
+  - 'FEAT-039: Importação reexecutada não duplica registros.'
+  - 'FEAT-039: Arquivo com encoding não-UTF8 é importado corretamente.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'umcentavo_monorepo :: UCM-009 :: '
+  estimated_scope: medium
+- id: T-24
+  objective: Seeder idempotente e perfil de demonstração
+  affected_features:
+  - FEAT-040
+  relevant_findings:
+  - GAP-040 INCOMPLETE
+  areas:
+  - backend/cmd/**
+  - Makefile
+  dependencies: []
+  acceptance_criteria:
+  - 'FEAT-040: Seed reexecutado não duplica registros nem altera IDs.'
+  - 'FEAT-040: Perfil de demonstração popula papéis, planos e catálogos em uma execução.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'eapbuild :: eap-seeder-binary :: '
+  - 'umcentavo_monorepo :: UCM-043 :: '
+  estimated_scope: small
+- id: T-25
+  objective: 'Construir camada LLM: orquestrador, streaming, custo e config'
+  affected_features:
+  - FEAT-050
+  - FEAT-051
+  - FEAT-052
+  - FEAT-053
+  - FEAT-054
+  - FEAT-055
+  relevant_findings:
+  - GAP-050 INCOMPLETE
+  - GAP-051 INCOMPLETE
+  - GAP-052 INCOMPLETE
+  - GAP-053 INCOMPLETE
+  - GAP-054 INCOMPLETE
+  - GAP-055 INCOMPLETE
+  areas:
+  - backend/pkg/llm/**
+  - backend/internal/handlers/blog.go
+  - backend/migrations/**
+  dependencies:
+  - T-21
+  acceptance_criteria:
+  - 'FEAT-050: Provider indisponível faz o orquestrador cair para o próximo da ordem.'
+  - 'FEAT-050: Requisição marcada com PII nunca é enviada a provider que não a aceita.'
+  - 'FEAT-051: Cliente recebe eventos SSE incrementais até o evento de conclusão.'
+  - 'FEAT-051: Erro no meio do stream não reenvia o texto já emitido.'
+  - 'FEAT-052: Sessão e mensagens persistem e são recuperáveis após reload.'
+  - 'FEAT-052: Conteúdo que viola a política é bloqueado antes de ser persistido.'
+  - 'FEAT-053: Cada chamada registra tokens e custo estimado associados a usuário e feature.'
+  - 'FEAT-053: Agregação por período é consultável.'
+  - 'FEAT-054: Alterar parâmetro de LLM no painel entra em vigor sem restart.'
+  - 'FEAT-054: Sem override em banco, o default do código é usado.'
+  - 'FEAT-055: Tool call com argumento inválido é rejeitada antes de executar o handler.'
+  - 'FEAT-055: Teste de paridade falha quando o schema da tool diverge do handler.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'astral_project :: llm-orchestrator :: '
+  - 'eapbuild :: eap-ai-provider-abstraction :: '
+  - 'umcentavo_monorepo :: UCM-029 :: '
+  - 'astral_project :: llm-streaming-sse :: '
+  - 'umcentavo_monorepo :: UCM-029 :: '
+  - 'astral_project :: chat-sessions-moderation :: '
+  - 'astral_project :: chat-context-provider :: '
+  - 'astral_project :: llm-cost-accounting :: '
+  - 'astral_project :: llm-feature-config-manager :: '
+  - 'astral_project :: db-backed-system-config :: '
+  - 'eapbuild :: eap-tool-use-validation :: '
+  - 'eapbuild :: eap-tools-schema-parity :: '
+  estimated_scope: large
+- id: T-26
+  objective: Envelopar o assistente com authz, quota, tools e confirmação
+  affected_features:
+  - FEAT-056
+  relevant_findings:
+  - GAP-056 INCOMPLETE
+  areas:
+  - backend/internal/**
+  - frontend/src/components/**
+  dependencies:
+  - T-25
+  - T-09
+  acceptance_criteria:
+  - 'FEAT-056: Ação com efeito exige confirmação explícita do usuário antes de aplicar.'
+  - 'FEAT-056: Segunda requisição concorrente na mesma sessão é bloqueada pela trava de turno.'
+  - 'FEAT-056: Cota excedida retorna erro de limite, não erro genérico.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'umcentavo_monorepo :: UCM-014 :: '
+  - 'eapbuild :: ai-chat-panel :: '
+  estimated_scope: large
+- id: T-27
+  objective: Taxonomia de erros e encerramento gracioso
+  affected_features:
+  - FEAT-019
+  - FEAT-018
+  relevant_findings:
+  - GAP-019 INCOMPLETE
+  - GAP-018 INCOMPLETE
+  areas:
+  - backend/cmd/server/main.go
+  - backend/internal/domain/**
+  - backend/internal/handlers/**
+  dependencies: []
+  acceptance_criteria:
+  - 'FEAT-019: Handler que retorna erro de domínio sentinela produz o status HTTP correspondente sem montar
+    mapa inline.'
+  - 'FEAT-019: Erro inesperado não vaza stack/segredo na resposta.'
+  - 'FEAT-018: SIGTERM encerra o servidor aguardando requests em voo dentro do deadline.'
+  - 'FEAT-018: Workers/goroutines de fundo param de forma ordenada e o processo sai com código 0.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'blueprint :: error-handling :: '
+  - 'blueprint :: graceful-shutdown :: '
+  - 'astral_project :: graceful-lifecycle-ctx :: '
+  - 'astral_project :: asynq-observability :: '
+  estimated_scope: medium
+- id: T-28
+  objective: Ampliar métricas e adicionar collector e health in-process
+  affected_features:
+  - FEAT-060
+  - FEAT-068
+  relevant_findings:
+  - GAP-060 INCOMPLETE
+  - GAP-068 INCOMPLETE
+  areas:
+  - backend/kit/metrics/**
+  - backend/internal/handlers/jobs.go
+  - backend/cmd/health/main.go
+  dependencies:
+  - T-51
+  acceptance_criteria:
+  - 'FEAT-060: /metrics expõe as métricas de negócio e de infraestrutura declaradas no catálogo.'
+  - 'FEAT-060: Gauges derivados de SQL são atualizados pelo job periódico.'
+  - 'FEAT-068: Health in-process responde a partir de relatório cacheado, sem refazer todas as checagens
+    por requisição.'
+  - 'A primitiva nasce dentro de um módulo de kit: zero import de backend/internal/**, config por struct
+    explícita, sem variável global de pacote.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'umcentavo_monorepo :: UCM-001 :: '
+  - 'umcentavo_monorepo :: UCM-002 :: '
+  - 'astral_project :: prometheus-app-metrics :: '
+  - 'eapbuild :: eap-prometheus-app-metrics :: '
+  - 'umcentavo_monorepo :: UCM-045 :: '
+  estimated_scope: medium
+- id: T-29
+  objective: 'Observabilidade declarativa: Grafana, alert rules, alertmanager e blackbox'
+  affected_features:
+  - FEAT-061
+  - FEAT-062
+  - FEAT-063
+  - FEAT-064
+  relevant_findings:
+  - GAP-061 INCOMPLETE
+  - GAP-062 INCOMPLETE
+  - GAP-063 INCOMPLETE
+  - GAP-064 INCOMPLETE
+  areas:
+  - scripts/grafana/**
+  - scripts/prometheus.yml
+  - scripts/systemd/**
+  dependencies:
+  - T-28
+  acceptance_criteria:
+  - 'FEAT-061: Subir a stack entrega dashboards já provisionados, sem passo manual no painel.'
+  - 'FEAT-061: Dashboard versionado é o mesmo embarcado no artefato de release.'
+  - 'FEAT-062: Rules de severidade crítica e warning são carregadas pelo Prometheus.'
+  - 'FEAT-062: Regra de severidade inferior é inibida quando a superior dispara.'
+  - 'FEAT-063: Alerta crítico é entregue ao receiver configurado e registrado pelo backend.'
+  - 'FEAT-064: Probe externo de HTTPS expõe sucesso e dias até expirar o certificado.'
+  - 'FEAT-064: Alerta dispara com certificado a menos de 7 dias do vencimento.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'umcentavo_monorepo :: UCM-003 :: '
+  - 'eapbuild :: eap-grafana-declarative :: '
+  - 'astral_project :: prometheus-alerts-grafana :: '
+  - 'umcentavo_monorepo :: UCM-004 :: '
+  - 'astral_project :: prometheus-alerts-grafana :: '
+  - 'umcentavo_monorepo :: UCM-023 :: '
+  - 'umcentavo_monorepo :: UCM-005 :: '
+  estimated_scope: medium
+- id: T-30
+  objective: Correlação por request id, Sentry e endpoint de versão
+  affected_features:
+  - FEAT-065
+  - FEAT-066
+  - FEAT-067
+  relevant_findings:
+  - GAP-065 INCOMPLETE
+  - GAP-066 INCOMPLETE
+  - GAP-067 INCOMPLETE
+  areas:
+  - backend/pkg/middleware/**
+  - backend/cmd/server/main.go
+  - frontend/src/main.ts
+  dependencies:
+  - T-27
+  acceptance_criteria:
+  - 'FEAT-065: Resposta HTTP ecoa X-Request-ID; logs da mesma request carregam o mesmo id.'
+  - 'FEAT-065: Cliente que envia id próprio tem o valor preservado.'
+  - 'FEAT-066: Erro no backend aparece no Sentry quando DSN configurado.'
+  - 'FEAT-066: Sem DSN o app funciona normalmente e nenhum evento é enviado.'
+  - 'FEAT-067: /version expõe SHA e data de build do binário.'
+  - 'FEAT-067: Painel admin sinaliza quando o SHA do frontend difere do backend.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'astral_project :: request-id-tracing :: '
+  - 'astral_project :: sentry-integration :: '
+  - 'astral_project :: astral-fe-07 :: '
+  - 'eapbuild :: eap-version-endpoint :: '
+  - 'umcentavo_monorepo :: UC-23 :: '
+  - 'eapbuild :: build-badge-drift :: '
+  estimated_scope: medium
+- id: T-31
+  objective: Separar lanes de CI e endurecer lint e detecção de código morto
+  affected_features:
+  - FEAT-070
+  - FEAT-131
+  - FEAT-132
+  - FEAT-133
+  relevant_findings:
+  - GAP-070 INCOMPLETE
+  - GAP-131 INCOMPLETE
+  - GAP-132 INCOMPLETE
+  - GAP-133 INCOMPLETE
+  areas:
+  - .github/workflows/**
+  - backend/.golangci.yml
+  - frontend/package.json
+  dependencies: []
+  acceptance_criteria:
+  - 'FEAT-070: CI executa unit com -race, integração por tags, lint e build como jobs distintos.'
+  - 'FEAT-070: Push em branch anterior cancela execução obsoleta.'
+  - 'FEAT-131: Símbolo/arquivo/dependência não usada é detectado por alvo de Makefile e por lane de CI.'
+  - 'FEAT-132: Exceção de lint sem justificativa é rejeitada na revisão.'
+  - 'FEAT-133: Unit tests do frontend rodam com thresholds de cobertura e excluem e2e.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'astral_project :: ci-full-gate :: '
+  - 'umcentavo_monorepo :: UCM-019 :: '
+  - 'eapbuild :: eap-ci-workflow :: '
+  - 'astral_project :: astral-fe-39 :: '
+  - 'eapbuild :: eap-deadcode-tooling :: '
+  - 'umcentavo_monorepo :: UC-12 :: '
+  - 'umcentavo_monorepo :: UC-42 :: '
+  - 'umcentavo_monorepo :: UC-11 :: '
+  - 'eapbuild :: eap-golangci-hardened :: '
+  - 'astral_project :: astral-fe-38 :: '
+  - 'eapbuild :: vitest-harness :: '
+  - 'eapbuild :: smoke-tests-convention :: '
+  estimated_scope: medium
+- id: T-32
+  objective: Deploy por release imutável com provisionamento idempotente
+  affected_features:
+  - FEAT-072
+  - FEAT-073
+  - FEAT-074
+  - FEAT-075
+  relevant_findings:
+  - GAP-072 INCOMPLETE
+  - GAP-073 INCOMPLETE
+  - GAP-074 INCOMPLETE
+  - GAP-075 INCOMPLETE
+  areas:
+  - scripts/**
+  - scripts/systemd/**
+  - .github/workflows/**
+  dependencies:
+  - T-31
+  acceptance_criteria:
+  - 'FEAT-072: Release é ativada atomicamente e a anterior permanece disponível para rollback.'
+  - 'FEAT-072: Health check falho dispara rollback automático para a release anterior.'
+  - 'FEAT-073: Reexecutar o provisionamento em host já provisionado não falha nem duplica recursos.'
+  - 'FEAT-073: Host sem um serviço opcional não aborta o provisionamento inteiro.'
+  - 'FEAT-074: Cada serviço tem unit com hardening e dependência explícita.'
+  - 'FEAT-074: Crontab versionado cobre backup, monitor e limpeza com logs separados.'
+  - 'FEAT-075: Backup gera arquivo verificável e aplica retenção diária/semanal/mensal.'
+  - 'FEAT-075: Com destino remoto configurado, o arquivo é espelhado fora do host.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'eapbuild :: eap-native-deploy-rotate :: '
+  - 'astral_project :: immutable-release-deploy :: '
+  - 'umcentavo_monorepo :: UCM-017 :: '
+  - 'eapbuild :: eap-provision-idempotent :: '
+  - 'eapbuild :: eap-provision-via-ci :: '
+  - 'umcentavo_monorepo :: UCM-018 :: '
+  - 'eapbuild :: eap-systemd-hardening :: '
+  - 'eapbuild :: eap-ops-crontab-as-code :: '
+  - 'eapbuild :: eap-backup-retention-mirror :: '
+  - 'umcentavo_monorepo :: UCM-044 :: '
+  estimated_scope: large
+- id: T-33
+  objective: Completar stack de dev (emuladores, trap SMTP, execução sem Docker)
+  affected_features:
+  - FEAT-076
+  - FEAT-077
+  - FEAT-078
+  relevant_findings:
+  - GAP-076 INCOMPLETE
+  - GAP-077 INCOMPLETE
+  - GAP-078 INCOMPLETE
+  areas:
+  - docker-compose.yml
+  - scripts/**
+  - Makefile
+  dependencies: []
+  acceptance_criteria:
+  - 'FEAT-076: docker compose up entrega e-mail capturado localmente, exporters e pgAdmin já apontado
+    ao banco.'
+  - 'FEAT-076: Emulador de serviço externo substitui a integração real em dev/e2e.'
+  - 'FEAT-077: Suíte roda sem Docker instalado.'
+  - 'FEAT-077: App sobe localmente sem container de Postgres/Redis.'
+  - 'FEAT-078: Script de deploy/backup é executado em teste com stubs e cobre o caminho de falha.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'umcentavo_monorepo :: UCM-038 :: '
+  - 'eapbuild :: eap-mailhog-dev-trap :: '
+  - 'umcentavo_monorepo :: UCM-015 :: '
+  - 'eapbuild :: eap-pgadmin-containerized :: '
+  - 'umcentavo_monorepo :: UC-38 :: '
+  - 'umcentavo_monorepo :: UCM-034 :: '
+  - 'umcentavo_monorepo :: UCM-033 :: '
+  estimated_scope: medium
+- id: T-34
+  objective: Introduzir design tokens semânticos com lint e contrato de design
+  affected_features:
+  - FEAT-080
+  - FEAT-081
+  - FEAT-082
+  relevant_findings:
+  - GAP-080 INCOMPLETE
+  - GAP-081 INCOMPLETE
+  - GAP-082 INCOMPLETE
+  areas:
+  - frontend/src/style.css
+  - frontend/src/styles/**
+  - frontend/scripts/**
+  dependencies: []
+  acceptance_criteria:
+  - 'FEAT-080: Trocar o tema altera cores via tokens, sem hex literal nos componentes.'
+  - 'FEAT-080: Existe par claro/escuro para todos os tokens semânticos obrigatórios.'
+  - 'FEAT-081: Script falha ao encontrar hex literal ou token aposentado em componente.'
+  - 'FEAT-081: Script é executado no CI.'
+  - 'FEAT-082: Documento lista fronteiras explícitas e registry de componentes.'
+  - 'FEAT-082: Divergência código↔doc é tratada como bug no processo de revisão.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'umcentavo_monorepo :: UC-10 :: '
+  - 'umcentavo_monorepo :: UC-45 :: '
+  - 'eapbuild :: design-tokens :: '
+  - 'astral_project :: astral-fe-01 :: '
+  - 'eapbuild :: marketing-product-token-split :: '
+  - 'eapbuild :: token-lint-script :: '
+  - 'eapbuild :: design-system-doc :: '
+  - 'astral_project :: astral-fe-11 :: '
+  - 'eapbuild :: eap-frontend-design-tokens :: '
+  estimated_scope: medium
+- id: T-35
+  objective: Camada de acessibilidade e primitivas acessíveis
+  affected_features:
+  - FEAT-083
+  - FEAT-085
+  relevant_findings:
+  - GAP-083 INCOMPLETE
+  - GAP-085 INCOMPLETE
+  areas:
+  - frontend/src/components/common/**
+  - frontend/src/router/index.ts
+  dependencies:
+  - T-34
+  acceptance_criteria:
+  - 'FEAT-083: Primeiro Tab alcança link de pular para conteúdo.'
+  - 'FEAT-083: Troca de rota move o foco para o main e anuncia o título.'
+  - 'FEAT-083: prefers-reduced-motion desliga animações não essenciais.'
+  - 'FEAT-085: Drawer prende o foco, bloqueia scroll do body e devolve o foco ao fechar.'
+  - 'FEAT-085: Combobox navega por teclado com anúncio ARIA correto.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'eapbuild :: a11y-layer :: '
+  - 'eapbuild :: eap-a11y-shell :: '
+  - 'astral_project :: astral-fe-08 :: '
+  - 'astral_project :: astral-fe-25 :: '
+  - 'astral_project :: astral-fe-43 :: '
+  - 'astral_project :: astral-fe-21 :: '
+  estimated_scope: medium
+- id: T-36
+  objective: Extrair DataTable compartilhada com preferências persistidas
+  affected_features:
+  - FEAT-086
+  relevant_findings:
+  - GAP-086 INCOMPLETE
+  areas:
+  - frontend/src/components/common/**
+  - frontend/src/views/Admin/**
+  dependencies:
+  - T-34
+  acceptance_criteria:
+  - 'FEAT-086: Tabela cobre ordenação, paginação, loading, vazio e erro com a11y.'
+  - 'FEAT-086: Estado de colunas persiste por usuário entre visitas.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'eapbuild :: data-table-preferences :: '
+  - 'umcentavo_monorepo :: UC-14 :: '
+  estimated_scope: medium
+- id: T-37
+  objective: Unificar cliente de API, flags, guards, navegação e entitlements
+  affected_features:
+  - FEAT-087
+  - FEAT-088
+  - FEAT-089
+  - FEAT-093
+  - FEAT-094
+  relevant_findings:
+  - GAP-087 INCOMPLETE
+  - GAP-088 INCOMPLETE
+  - GAP-089 INCOMPLETE
+  - GAP-093 INCOMPLETE
+  - GAP-094 INCOMPLETE
+  areas:
+  - frontend/src/services/**
+  - frontend/src/router/index.ts
+  - frontend/src/components/common/**
+  dependencies: []
+  acceptance_criteria:
+  - 'FEAT-087: 401 dispara um único refresh mesmo com N requisições concorrentes.'
+  - 'FEAT-087: Erro de API é sempre consumido por um tipo único com código.'
+  - 'FEAT-088: Falha ao buscar flags não bloqueia a renderização e reusa o último resultado válido.'
+  - 'FEAT-089: Rota protegida redireciona corretamente conforme auth/papel/entitlement do meta.'
+  - 'FEAT-093: Usuário sem assinatura e sem saldo não consegue iniciar a ação; com qualquer um dos dois,
+    consegue.'
+  - 'FEAT-094: Item de navegação restrito some para papel sem permissão e com flag desligada.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'umcentavo_monorepo :: UC-15 :: '
+  - 'eapbuild :: api-client-hardening :: '
+  - 'astral_project :: astral-fe-10 :: '
+  - 'umcentavo_monorepo :: UC-31 :: '
+  - 'eapbuild :: router-guards-contract :: '
+  - 'astral_project :: astral-fe-41 :: '
+  - 'eapbuild :: subscription-entitlement-gate :: '
+  - 'eapbuild :: nav-config-declarative :: '
+  estimated_scope: medium
+- id: T-38
+  objective: Pré-renderizar rotas públicas e endurecer a config de build
+  affected_features:
+  - FEAT-090
+  - FEAT-091
+  relevant_findings:
+  - GAP-090 INCOMPLETE
+  - GAP-091 INCOMPLETE
+  areas:
+  - frontend/vite.config.ts
+  - frontend/index.html
+  dependencies:
+  - T-34
+  acceptance_criteria:
+  - 'FEAT-090: HTML entregue para rotas públicas contém conteúdo e meta tags sem depender de JS.'
+  - 'FEAT-090: OG/JSON-LD corretos por rota.'
+  - 'FEAT-091: Build de produção não inclui artefatos de dev/teste.'
+  - 'FEAT-091: SHA do commit aparece no bundle e nos assets.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'eapbuild :: vite-ssg-prerender :: '
+  - 'astral_project :: astral-fe-15 :: '
+  - 'astral_project :: astral-fe-06 :: '
+  - 'umcentavo_monorepo :: UC-24 :: '
+  - 'astral_project :: astral-fe-18 :: '
+  estimated_scope: medium
+- id: T-39
+  objective: Primitivas de apresentação, formatação e gráficos a partir dos tokens
+  affected_features:
+  - FEAT-092
+  - FEAT-095
+  - FEAT-096
+  relevant_findings:
+  - GAP-092 INCOMPLETE
+  - GAP-095 INCOMPLETE
+  - GAP-096 INCOMPLETE
+  areas:
+  - frontend/src/components/common/**
+  - frontend/src/utils/**
+  dependencies:
+  - T-34
+  acceptance_criteria:
+  - 'FEAT-092: Views usam as primitivas em vez de variações locais de badge/vazio/cartão.'
+  - 'FEAT-095: Valor monetário e data são formatados de forma idêntica em qualquer timezone do cliente.'
+  - 'FEAT-096: Gráficos usam a paleta exportada dos tokens; trocar tema atualiza as cores.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'eapbuild :: shell-primitives :: '
+  - 'astral_project :: astral-fe-22 :: '
+  - 'astral_project :: astral-fe-28 :: '
+  - 'umcentavo_monorepo :: UC-41 :: '
+  - 'astral_project :: astral-fe-24 :: '
+  estimated_scope: small
+- id: T-40
+  objective: Resolver a promessa de offline (implementar ou remover o claim)
+  affected_features:
+  - FEAT-103
+  relevant_findings:
+  - GAP-103 DOC_GAP
+  areas:
+  - frontend/package.json
+  - frontend/README.md
+  - frontend/src/db/**
+  - README.md
+  dependencies: []
+  acceptance_criteria:
+  - 'FEAT-103: Ou existe leitura offline funcional consumindo IndexedDB, ou o artefato é removido do repositório.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'blueprint :: dexie-offline-dead :: '
+  estimated_scope: small
+- id: T-41
+  objective: Instalar harness e2e raiz com seed e convenção de testid
+  affected_features:
+  - FEAT-110
+  - FEAT-120
+  - FEAT-124
+  relevant_findings:
+  - GAP-110 INCOMPLETE
+  - GAP-120 INCOMPLETE
+  - GAP-124 INCOMPLETE
+  areas:
+  - playwright.config.ts
+  - e2e/**
+  - frontend/e2e/**
+  dependencies: []
+  acceptance_criteria:
+  - 'FEAT-110: Suíte roda contra a stack real com workers=1 e passa em execução limpa.'
+  - 'FEAT-110: Helper de login via API injeta cookies no contexto do browser e o teste segue autenticado.'
+  - 'FEAT-120: Suíte limpa roda dois dias seguidos sem intervenção manual.'
+  - 'FEAT-120: Contadores de rate limit são resetados antes dos cenários de auth.'
+  - 'FEAT-124: Componentes e testes referenciam os mesmos data-testid documentados.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'eapbuild :: e2e-playwright-harness :: '
+  - 'eapbuild :: e2e-helpers-seed :: '
+  - 'eapbuild :: eap-playwright-multi-spec :: '
+  - 'umcentavo_monorepo :: UC-16 :: '
+  - 'umcentavo_monorepo :: UC-19 :: '
+  - 'eapbuild :: testid-convention :: '
+  estimated_scope: medium
+- id: T-42
+  objective: Regressão visual com baselines e verificação de determinismo
+  affected_features:
+  - FEAT-111
+  - FEAT-112
+  relevant_findings:
+  - GAP-111 INCOMPLETE
+  - GAP-112 INCOMPLETE
+  areas:
+  - e2e/**
+  dependencies:
+  - T-41
+  acceptance_criteria:
+  - 'FEAT-111: Alterar o layout público faz o snapshot falhar acima da tolerância declarada.'
+  - 'FEAT-112: Duas execuções consecutivas produzem screenshots idênticos byte a byte, ou a divergência
+    é reportada.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'eapbuild :: e2e-visual-regression :: '
+  - 'eapbuild :: eap-visual-snapshots :: '
+  - 'umcentavo_monorepo :: UC-05 :: '
+  estimated_scope: small
+- id: T-43
+  objective: Catálogo de telas, captura, auditoria e relatório consolidado
+  affected_features:
+  - FEAT-113
+  - FEAT-114
+  - FEAT-115
+  - FEAT-116
+  - FEAT-117
+  - FEAT-130
+  - FEAT-142
+  relevant_findings:
+  - GAP-113 INCOMPLETE
+  - GAP-114 INCOMPLETE
+  - GAP-115 INCOMPLETE
+  - GAP-116 INCOMPLETE
+  - GAP-117 INCOMPLETE
+  - GAP-130 INCOMPLETE
+  - GAP-142 INCOMPLETE
+  areas:
+  - .ux-review/**
+  - Makefile
+  dependencies:
+  - T-41
+  acceptance_criteria:
+  - 'FEAT-113: Editar o catálogo muda o que é capturado sem alterar código das ferramentas.'
+  - 'FEAT-113: Rota inexistente no catálogo falha cedo, sem degradar silenciosamente.'
+  - 'FEAT-114: Tela que renderiza shell vazio não produz PNG aprovado.'
+  - 'FEAT-114: Captura é reproduzível com relógio/locale/fonte congelados.'
+  - 'FEAT-115: Violação de contraste/alvo/overflow aparece com norma WCAG, valor medido e seletor.'
+  - 'FEAT-115: Auditoria e screenshot referem-se à mesma página.'
+  - 'FEAT-116: Endpoint sem fixture é reportado como não coberto, não silenciado.'
+  - 'FEAT-116: Estados loading/empty/error são selecionáveis por contexto.'
+  - 'FEAT-117: Um único JSON consolida captura, auditoria, determinismo e findings estruturais.'
+  - 'FEAT-130: Violação de orçamento declarado falha o CI.'
+  - 'FEAT-142: Inventário de telas é gerado do catálogo e declara lacunas conhecidas.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'umcentavo_monorepo :: UC-02 :: '
+  - 'astral_project :: astral-fe-13 :: '
+  - 'umcentavo_monorepo :: UC-22 :: '
+  - 'umcentavo_monorepo :: UC-01 :: '
+  - 'astral_project :: astral-fe-02 :: '
+  - 'umcentavo_monorepo :: UC-03 :: '
+  - 'astral_project :: astral-fe-03 :: '
+  - 'umcentavo_monorepo :: UCM-007 :: '
+  - 'umcentavo_monorepo :: UC-04 :: '
+  - 'umcentavo_monorepo :: UC-06 :: '
+  - 'umcentavo_monorepo :: UC-29 :: '
+  - 'umcentavo_monorepo :: UCM-049 :: '
+  - 'umcentavo_monorepo :: UC-22 :: '
+  - 'astral_project :: astral-fe-13 :: '
+  estimated_scope: large
+- id: T-44
+  objective: Recorder de jornada por papel com findings categorizados
+  affected_features:
+  - FEAT-118
+  - FEAT-119
+  relevant_findings:
+  - GAP-118 INCOMPLETE
+  - GAP-119 INCOMPLETE
+  areas:
+  - e2e/**
+  - scripts/**
+  dependencies:
+  - T-41
+  acceptance_criteria:
+  - 'FEAT-118: Cada papel produz relatório próprio com erros de console, pageerror, HTTP≥400 e telas em
+    branco.'
+  - 'FEAT-118: Allowlist explícita cobre falhas esperadas (ex.: 401 anônimo).'
+  - 'FEAT-119: Cada achado tem categoria estável e severidade.'
+  - 'FEAT-119: Falso positivo aceito é registrado e não volta a ser reportado.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'astral_project :: astral-fe-05 :: '
+  - 'umcentavo_monorepo :: UC-07 :: '
+  - 'umcentavo_monorepo :: UCM-006 :: '
+  - 'umcentavo_monorepo :: UC-08 :: '
+  - 'umcentavo_monorepo :: UC-21 :: '
+  estimated_scope: medium
+- id: T-45
+  objective: Cobrir persistência no banco, responsividade, dark mode e teclado em e2e
+  affected_features:
+  - FEAT-121
+  - FEAT-122
+  - FEAT-123
+  relevant_findings:
+  - GAP-121 INCOMPLETE
+  - GAP-122 INCOMPLETE
+  - GAP-123 INCOMPLETE
+  areas:
+  - e2e/**
+  dependencies:
+  - T-41
+  - T-34
+  acceptance_criteria:
+  - 'FEAT-121: Escrita de um fluxo é comprovada por consulta direta ao banco.'
+  - 'FEAT-122: Overflow horizontal e alvo de toque são verificados em viewport móvel.'
+  - 'FEAT-122: Dark mode é verificado em default, classe no html e persistência.'
+  - 'FEAT-123: Widgets compostos respondem a teclado conforme papéis ARIA declarados.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'umcentavo_monorepo :: UC-27 :: '
+  - 'umcentavo_monorepo :: UC-18 :: '
+  - 'umcentavo_monorepo :: UC-44 :: '
+  - 'eapbuild :: e2e-tab-keyboard-a11y :: '
+  - 'eapbuild :: e2e-rbac-auth-specs :: '
+  estimated_scope: medium
+- id: T-46
+  objective: Criar harness HTTP in-process com fakes de repositório
+  affected_features:
+  - FEAT-125
+  relevant_findings:
+  - GAP-125 INCOMPLETE
+  areas:
+  - backend/internal/testutil/**
+  - backend/**/*_test.go
+  dependencies: []
+  acceptance_criteria:
+  - 'FEAT-125: Suíte HTTP roda sem Postgres/Redis externos usando fakes.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'astral_project :: e2e-inprocess-harness :: '
+  - 'astral_project :: testutil-fakes :: '
+  - 'eapbuild :: eap-narrow-interfaces :: '
+  estimated_scope: medium
+- id: T-47
+  objective: Golden files e disciplina de teste-guarda
+  affected_features:
+  - FEAT-126
+  - FEAT-127
+  relevant_findings:
+  - GAP-126 INCOMPLETE
+  - GAP-127 INCOMPLETE
+  areas:
+  - backend/internal/testutil/**
+  dependencies:
+  - T-46
+  acceptance_criteria:
+  - 'FEAT-126: Mudança numérica dentro da tolerância passa; regeneração não autorizada falha o teste.'
+  - 'FEAT-127: Remover a guarda de produção faz o teste falhar.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'astral_project :: golden-harness :: '
+  - 'eapbuild :: eap-snapshot-regression :: '
+  - 'eapbuild :: eap-guard-test-discipline :: '
+  - 'umcentavo_monorepo :: UCM-040 :: '
+  estimated_scope: small
+- id: T-48
+  objective: Processo de ADR, docs vivos e disciplina de deferimento
+  affected_features:
+  - FEAT-140
+  - FEAT-141
+  - FEAT-143
+  - FEAT-150
+  - FEAT-149
+  relevant_findings:
+  - GAP-140 INCOMPLETE
+  - GAP-141 INCOMPLETE
+  - GAP-143 INCOMPLETE
+  - GAP-150 INCOMPLETE
+  - GAP-149 INCOMPLETE
+  areas:
+  - docs/**
+  - .claude/**
+  dependencies: []
+  acceptance_criteria:
+  - 'FEAT-140: Decisão arquitetural nova é registrada como ADR com critério de reabertura.'
+  - 'FEAT-141: Mudança de contrato do pipeline altera o documento no mesmo commit.'
+  - 'FEAT-143: Plano/revisão da mudança existe versionado antes do código.'
+  - 'FEAT-150: Item adiado tem motivo, repro e gatilho de reabertura registrados.'
+  - 'FEAT-149: Subsistema desligado não aparece para o usuário, mas existe plano de ativação versionado.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'umcentavo_monorepo :: UCM-047 :: '
+  - 'eapbuild :: eap-pipeline-living-doc :: '
+  - 'eapbuild :: eap-review-pipeline-artifacts :: '
+  - 'umcentavo_monorepo :: UCM-042 :: '
+  - 'eapbuild :: eap-dormant-subsystem-flag :: '
+  estimated_scope: small
+- id: T-49
+  objective: Makefile e git hooks como portão único
+  affected_features:
+  - FEAT-144
+  - FEAT-145
+  relevant_findings:
+  - GAP-144 INCOMPLETE
+  - GAP-145 INCOMPLETE
+  areas:
+  - Makefile
+  - lefthook.yml
+  dependencies:
+  - T-31
+  acceptance_criteria:
+  - 'FEAT-144: make test/lint/e2e/deadcode executam os mesmos alvos usados pelo CI.'
+  - 'FEAT-145: Pre-commit termina dentro do orçamento declarado.'
+  - 'FEAT-145: Pre-push executa a suíte relevante em paralelo.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'eapbuild :: eap-makefile-entrypoint :: '
+  - 'umcentavo_monorepo :: UC-25 :: '
+  - 'umcentavo_monorepo :: UCM-037 :: '
+  - 'eapbuild :: eap-lefthook :: '
+  - 'eapbuild :: lefthook-hooks :: '
+  estimated_scope: small
+- id: T-50
+  objective: Config tipada, hot-swap e bypass de dev com guarda de produção
+  affected_features:
+  - FEAT-146
+  - FEAT-147
+  - FEAT-148
+  relevant_findings:
+  - GAP-146 INCOMPLETE
+  - GAP-147 INCOMPLETE
+  - GAP-148 INCOMPLETE
+  areas:
+  - backend/pkg/config/config.go
+  - backend/internal/handlers/envconfig.go
+  dependencies:
+  - T-04
+  acceptance_criteria:
+  - 'FEAT-146: Bypass funciona em dev e é recusado quando ENV=production.'
+  - 'FEAT-147: Variável ausente usa default declarado; valor fora de faixa é clampado.'
+  - 'FEAT-148: Alterar credencial/provider no painel aplica sem restart e sem corrida com requests em
+    voo.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'astral_project :: dev-bypass-flags :: '
+  - 'eapbuild :: eap-config-env-struct :: '
+  - 'astral_project :: runtime-hot-swap :: '
+  - 'astral_project :: db-backed-system-config :: '
+  estimated_scope: medium
+- id: T-51
+  objective: Definir a fronteira de kit e materializar o scaffolding de módulos
+  affected_features:
+  - FEAT-160
+  relevant_findings:
+  - GAP-160 INCOMPLETE
+  areas:
+  - go.work
+  - backend/go.mod
+  - backend/kit/**
+  - docs/adr/**
+  dependencies: []
+  acceptance_criteria:
+  - 'FEAT-160: Existe um go.work com use ./backend e ./kit/* (hoje: só ./backend em 3 dos 4 repos).'
+  - 'FEAT-160: Um pacote só é promovido a kit se satisfizer as 4 regras do gate, registradas no repositório.'
+  - 'FEAT-160: Nenhum kit importa backend/internal/** — verificado por comando, não por revisão.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'blueprint :: packaging-gate :: '
+  estimated_scope: small
+- id: T-52
+  objective: Extrair os primitivos de drift zero como primeiro kit publicado
+  affected_features:
+  - FEAT-161
+  relevant_findings:
+  - GAP-161 INCOMPLETE
+  areas:
+  - backend/kit/database/**
+  - backend/kit/pix/**
+  - backend/pkg/database/**
+  - backend/pkg/pix/**
+  dependencies:
+  - T-51
+  acceptance_criteria:
+  - 'FEAT-161: Kit é publicado com tag semântica e consumido por um projeto de teste via go get.'
+  - 'FEAT-161: O binário do blueprint passa a importar o kit e o comportamento observável não muda.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'blueprint :: drift-zero-packages :: '
+  estimated_scope: small
+- id: T-53
+  objective: Construir o gerador de projeto novo
+  affected_features:
+  - FEAT-162
+  relevant_findings:
+  - GAP-162 INCOMPLETE
+  areas:
+  - cmd/blueprint/**
+  - Makefile
+  - scripts/**
+  dependencies:
+  - T-51
+  - T-52
+  acceptance_criteria:
+  - 'FEAT-162: `blueprint new <nome>` produz um projeto que compila e sobe sem edição manual de module
+    path.'
+  - 'FEAT-162: O projeto gerado importa os kits por tag; nenhum kit é copiado para dentro do projeto.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'blueprint :: fork-rename-evidence :: '
+  estimated_scope: medium
+- id: T-54
+  objective: Fatiar o middleware e extrair só as partes sem domínio
+  affected_features:
+  - FEAT-165
+  relevant_findings:
+  - GAP-165 INCOMPLETE
+  areas:
+  - backend/pkg/middleware/**
+  - backend/kit/**
+  dependencies:
+  - T-51
+  - T-08
+  - T-09
+  - T-10
+  - T-30
+  acceptance_criteria:
+  - 'FEAT-165: Cada parte extraída não importa internal/ e recebe autorização/identidade por interface,
+    não por acesso ao modelo de usuário.'
+  - 'FEAT-165: Partes que dependem de papel/tenant/auditoria permanecem no shell e isso está documentado.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'blueprint :: middleware-drift :: '
+  estimated_scope: medium
+- id: T-55
+  objective: Publicar o pacote npm da lógica de frontend
+  affected_features:
+  - FEAT-163
+  relevant_findings:
+  - GAP-163 INCOMPLETE
+  areas:
+  - frontend/src/services/**
+  - frontend/src/composables/**
+  - frontend/src/stores/**
+  - frontend/src/utils/**
+  dependencies:
+  - T-51
+  - T-37
+  acceptance_criteria:
+  - 'FEAT-163: Pacote publicado consumível por um projeto novo; views continuam copiadas.'
+  - 'FEAT-163: Pacote não importa nada de frontend/src/views nem de componentes visuais.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'blueprint :: frontend-logic-drift :: '
+  estimated_scope: medium
+- id: T-56
+  objective: Versionar os harnesses e specs como kit agnóstico de stack
+  affected_features:
+  - FEAT-164
+  relevant_findings:
+  - GAP-164 INCOMPLETE
+  areas:
+  - e2e/**
+  - .ux-review/**
+  - frontend/DESIGN.md
+  - docs/**
+  dependencies:
+  - T-51
+  - T-41
+  - T-43
+  acceptance_criteria:
+  - 'FEAT-164: Um projeto novo consome o catálogo e os helpers por versão, sem copiar arquivos.'
+  - 'FEAT-164: O kit não depende de runtime específico além do Node.'
+  verification: Executar o caminho alterado e observar o resultado esperado. Para itens da trilha de kit,
+    verificar por comando (imports proibidos, tag publicada, consumo por projeto de teste), não por revisão.
+    Remover scripts descartáveis criados durante a verificação.
+  evidence:
+  - 'blueprint :: harness-reinvention :: '
+  estimated_scope: medium
+rules:
+- 'Se a implementação revelar que a feature-graph está errada, NÃO redefinir a feature silenciosamente:
+  registrar proposta em proposed_spec_changes.'
+- Sem refatoração especulativa, sem abstração nova não exigida pelo grafo, sem limpeza não relacionada.
+- Uma tarefa de teste só entra se uma falha plausível a faria falhar.
+- Um kit só entra no repositório se passar nas 4 regras do gate em contract.eligibility_gate.
+- Pacote com drift 0 (idêntico em todos os repos) não é extraído por padrão; cópia é mais barata que versionamento
+  — a exceção é o piloto T-52.
+proposed_spec_changes:
+- id: PSC-01
+  type: escopo_adicionado_pelo_usuário
+  description: FEAT-160..FEAT-165 (trilha de empacotamento/kit) não vêm de colheita em derivados; foram
+    adicionadas por decisão do usuário nesta sessão, com base em packaging_analysis.
+  reasoning: O usuário pediu explicitamente que o blueprint passe a ser consumível como biblioteca por
+    projetos futuros, mantendo o fork para o shell.
+  impact_on_dag: Adiciona T-51..T-56 e move T-01, T-12, T-18, T-28 para depois de T-51.
+  confidence: high
+- id: PSC-02
+  type: correcao_de_evidencia_no_grafo
+  description: 'C-02 e GAP-003 descreviam a verificação de e-mail como ''nenhum código escreve verify:<token>;
+    registro auto-verifica''. Verificação direta mostra dois regimes: com a flag email_verification_required
+    LIGADA, Register grava verify:<token> (auth.go:151, TTL 24h), não envia e-mail e nenhuma rota consome
+    a chave, enquanto o login passa a exigir email_verified (auth.go:208-213) — lockout permanente de
+    toda conta nova. Com a flag DESLIGADA (default, migration 015) o registro auto-verifica.'
+  discovered_by: W12 durante T-48, com repro por leitura de auth.go e busca negativa por consumidor
+  reasoning: Evidência direta de código nas duas ramificações do handler supera a descrição herdada de
+    .claude/IMPROVEMENTS.md, que cobria só o caminho da flag desligada.
+  impact: 'GAP-003: severidade medium -> high; observed_behavior e evidence reescritos. C-02 reescrito.
+    Nenhuma feature nova, nenhum critério de aceitação alterado.'
+  applied: true
+  confidence: high
+deferred:
+  reason: capacidades colhidas e não promovidas ficam registradas em project-evidence.yaml:unmapped_origin_capabilities
+    com motivo (already_in_base | low_leverage | not_promoted_yet).
+  count: 140
+contract:
+  go_kit_module: github.com/afa/blueprint/kit/<name> (tag <name>/vX.Y.Z)
+  go_kit_path: backend/kit/<name>/
+  frontend_package: '@afa/bp-kit (apenas lógica: services, composables, stores, utils)'
+  eligibility_gate:
+  - reinterpretado/reinventado em >=2 forks
+  - drift > 0 (não sobreviveu byte-idêntico em nenhum fork)
+  - zero import de backend/internal/**
+  - configuração por struct explícita, sem variável global de pacote
+  enforced_rule: Nenhum módulo em backend/kit/** pode importar backend/internal/**; verificado por comando.
+  shell_boundary: cmd/, internal/{handlers,domain,infrastructure}, migrations/, frontend/views e componentes
+    visuais permanecem no shell clonado.
+critical_path_note: 'A trilha de kit (T-51) precede T-01, T-12, T-18 e T-28 de propósito: essas quatro
+  tarefas produzem exatamente as primitivas que os 3 forks reinventaram (email, queue, storage, metrics).
+  Implementá-las no shell e extrair depois é o caminho que os dados mostram que não acontece — nenhum
+  fork extraiu, todos reescreveram. O custo é +1 nível de profundidade no grafo.'

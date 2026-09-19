@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
-import { api } from '../../services/api'
+import { api, API_URL } from '../../services/api'
 import HelperBox from '../../components/admin/HelperBox.vue'
+import EmptyState from '../../components/common/EmptyState.vue'
+import StatusBadge from '../../components/common/StatusBadge.vue'
 
 interface EnvVar {
   key: string
@@ -34,6 +36,7 @@ const FEATURE_DEPS: FeatureDep[] = [
 
 const envVars = ref<EnvVar[]>([])
 const features = ref<FeatureFlag[]>([])
+const error = ref('')
 const filterCategory = ref('all')
 const importText = ref('')
 const importResult = ref<{ updated: number; skipped: number; message: string; errors?: string[] } | null>(null)
@@ -69,12 +72,17 @@ const featureDepsWithStatus = computed(() => {
 })
 
 async function load() {
-  const [envData, featData] = await Promise.all([
-    api.get<{ data: EnvVar[] }>('/api/v1/admin/config/env'),
-    api.get<FeatureFlag[]>('/api/v1/admin/features').catch(() => [] as FeatureFlag[]),
-  ])
-  envVars.value = envData.data || []
-  features.value = Array.isArray(featData) ? featData : []
+  error.value = ''
+  try {
+    const [envData, featData] = await Promise.all([
+      api.get<{ data: EnvVar[] }>('/api/v1/admin/config/env'),
+      api.get<FeatureFlag[]>('/api/v1/admin/features').catch(() => [] as FeatureFlag[]),
+    ])
+    envVars.value = envData.data || []
+    features.value = Array.isArray(featData) ? featData : []
+  } catch (e: unknown) {
+    error.value = e instanceof Error ? e.message : 'Failed to load configuration'
+  }
 }
 
 function exportEnv() {
@@ -84,7 +92,6 @@ function exportEnv() {
 async function doImport() {
   if (!importText.value.trim()) return
   try {
-    const API_URL = import.meta.env.VITE_API_URL ?? ''
     const res = await fetch(`${API_URL}/api/v1/admin/config/import`, {
       method: 'POST',
       credentials: 'include',
@@ -125,22 +132,33 @@ onMounted(load)
       </div>
     </div>
 
+    <!-- ── Load failure: keeps the screen usable and reloadable ── -->
+    <EmptyState
+      v-if="error"
+      role="alert"
+      icon="fa-triangle-exclamation"
+      title="Could not load configuration"
+      :description="error"
+    >
+      <button class="btn" @click="load">Try again</button>
+    </EmptyState>
+
     <!-- ── Active Feature Flags ── -->
-    <section class="section-card">
+    <section v-if="!error" class="section-card">
       <h3 class="section-title">Active Feature Flags</h3>
-      <div v-if="features.length === 0" class="empty-note">No feature flags found.</div>
+      <EmptyState v-if="features.length === 0" title="No feature flags found." icon="fa-flag" />
       <div v-else class="flag-grid">
-        <span
+        <StatusBadge
           v-for="f in features"
           :key="f.id"
-          :class="['flag-badge', f.enabled ? 'flag-on' : 'flag-off']"
-          :title="f.enabled ? 'Enabled' : 'Disabled'"
-        >{{ f.key }}</span>
+          :tone="f.enabled ? 'success' : 'neutral'"
+          :label="f.key"
+        />
       </div>
     </section>
 
     <!-- ── Feature → ENV Dependency Map ── -->
-    <section class="section-card">
+    <section v-if="!error" class="section-card">
       <h3 class="section-title">Feature → ENV Dependencies</h3>
       <table class="dep-table">
         <thead>
@@ -155,8 +173,7 @@ onMounted(load)
           <tr v-for="dep in featureDepsWithStatus" :key="dep.flagKey" :class="{ 'dep-warn': dep.warn }">
             <td><code>{{ dep.flagKey }}</code></td>
             <td>
-              <span :class="['status-dot', dep.enabled ? 'set' : 'unset']"></span>
-              {{ dep.enabled ? 'Enabled' : 'Disabled' }}
+              <StatusBadge :tone="dep.enabled ? 'success' : 'neutral'" :label="dep.enabled ? 'Enabled' : 'Disabled'" />
             </td>
             <td>
               <span v-for="env in dep.requiredEnvs" :key="env" class="env-tag">{{ env }}</span>
@@ -194,17 +211,17 @@ onMounted(load)
     </div>
 
     <!-- Missing required / optional alerts (contextual, above the ENV table) -->
-    <div v-if="missingRequired.length" class="alert alert-error">
+    <div v-if="!error && missingRequired.length" class="alert alert-error">
       <strong>Missing required ENV vars:</strong>
-      <span v-for="v in missingRequired" :key="v.key" class="badge badge-error">{{ v.key }}</span>
+      <StatusBadge v-for="v in missingRequired" :key="v.key" tone="danger" :label="v.key" />
     </div>
-    <div v-if="missingOptional.length" class="alert alert-warn">
+    <div v-if="!error && missingOptional.length" class="alert alert-warn">
       <strong>Unconfigured optional features:</strong>
-      <span v-for="v in missingOptional" :key="v.key" class="badge badge-warn">{{ v.key }}</span>
+      <StatusBadge v-for="v in missingOptional" :key="v.key" tone="warning" :label="v.key" />
     </div>
 
     <!-- Category filter -->
-    <div class="filter-bar">
+    <div v-if="!error" class="filter-bar">
       <button
         v-for="cat in categories"
         :key="cat"
@@ -216,7 +233,7 @@ onMounted(load)
     </div>
 
     <!-- ENV vars table -->
-    <table>
+    <table v-if="!error">
       <thead>
         <tr>
           <th>Variable</th>
@@ -232,8 +249,7 @@ onMounted(load)
             <span v-if="v.required" class="required-dot" title="Required">*</span>
           </td>
           <td>
-            <span :class="['status-dot', v.is_set ? 'set' : 'unset']"></span>
-            {{ v.is_set ? 'Set' : 'Not set' }}
+            <StatusBadge :tone="v.is_set ? 'success' : 'neutral'" :label="v.is_set ? 'Set' : 'Not set'" />
           </td>
           <td class="value-cell">
             <template v-if="v.is_secret && v.is_set">
@@ -263,16 +279,6 @@ onMounted(load)
 h2 { margin: 0; }
 .actions { display: flex; gap: 8px; }
 
-.btn {
-  padding: 8px 16px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg);
-  color: var(--text-h);
-  cursor: pointer;
-  font-size: 13px;
-}
-.btn-primary { background: var(--accent); color: white; border-color: var(--accent); }
 .file-btn { cursor: pointer; }
 
 .alert {
@@ -285,44 +291,35 @@ h2 { margin: 0; }
   gap: 6px;
   align-items: center;
 }
-.alert-error { background: rgba(239,68,68,0.1); border: 1px solid rgba(239,68,68,0.3); color: #ef4444; }
-.alert-warn { background: rgba(245,158,11,0.1); border: 1px solid rgba(245,158,11,0.3); color: #f59e0b; }
-
-.badge {
-  padding: 2px 8px;
-  border-radius: 4px;
-  font-family: var(--mono);
-  font-size: 12px;
-}
-.badge-error { background: rgba(239,68,68,0.15); }
-.badge-warn { background: rgba(245,158,11,0.15); }
+.alert-error { background: var(--color-danger-bg); border: 1px solid var(--color-danger); color: var(--color-danger); }
+.alert-warn { background: var(--color-warning-bg); border: 1px solid var(--color-warning); color: var(--color-warning); }
 
 .import-panel {
-  background: var(--code-bg);
-  border: 1px solid var(--border);
+  background: var(--color-surface-sunken);
+  border: 1px solid var(--color-border);
   border-radius: 8px;
   padding: 20px;
   margin-bottom: 20px;
 }
-.import-panel h3 { margin: 0 0 8px; font-size: 16px; color: var(--text-h); }
-.hint { font-size: 13px; color: var(--text); margin: 0 0 12px; }
+.import-panel h3 { margin: 0 0 8px; font-size: 16px; color: var(--color-text-heading); }
+.hint { font-size: 13px; color: var(--color-text); margin: 0 0 12px; }
 .import-actions { margin-bottom: 12px; }
 .import-panel textarea {
   width: 100%;
   padding: 12px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: 6px;
-  background: var(--bg);
-  color: var(--text-h);
-  font-family: var(--mono);
+  background: var(--color-surface);
+  color: var(--color-text-heading);
+  font-family: var(--font-mono);
   font-size: 13px;
   resize: vertical;
   box-sizing: border-box;
   margin-bottom: 12px;
 }
-.import-result { margin-top: 12px; font-size: 13px; padding: 10px; border-radius: 6px; background: var(--bg); }
-.import-result.success { border-left: 3px solid #22c55e; }
-.error-line { color: #ef4444; font-size: 12px; }
+.import-result { margin-top: 12px; font-size: 13px; padding: 10px; border-radius: 6px; background: var(--color-surface); }
+.import-result.success { border-left: 3px solid var(--color-success); }
+.error-line { color: var(--color-danger); font-size: 12px; }
 
 .filter-bar {
   display: flex;
@@ -332,84 +329,63 @@ h2 { margin: 0; }
 }
 .filter-btn {
   padding: 6px 12px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: 4px;
-  background: var(--bg);
-  color: var(--text);
+  background: var(--color-surface);
+  color: var(--color-text);
   cursor: pointer;
   font-size: 12px;
   text-transform: capitalize;
 }
 .filter-btn.active {
-  background: var(--accent-bg);
-  color: var(--accent);
-  border-color: var(--accent-border);
+  background: var(--color-accent-bg);
+  color: var(--color-accent);
+  border-color: var(--color-accent-border);
 }
 
 table { width: 100%; border-collapse: collapse; }
-th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border); font-size: 13px; }
-th { font-weight: 500; color: var(--text); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; }
+th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--color-border); font-size: 13px; }
+th { font-weight: 500; color: var(--color-text); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; }
 
-tr.missing { background: rgba(239,68,68,0.05); }
+tr.missing { background: var(--color-danger-bg); }
 
-code { font-size: 12px; padding: 2px 6px; background: var(--code-bg); border-radius: 3px; }
-.required-dot { color: #ef4444; margin-left: 4px; font-weight: bold; }
+code { font-size: 12px; padding: 2px 6px; background: var(--color-surface-sunken); border-radius: 3px; }
+.required-dot { color: var(--color-danger); margin-left: 4px; font-weight: bold; }
 
-.status-dot {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  margin-right: 6px;
-}
-.status-dot.set { background: #22c55e; }
-.status-dot.unset { background: #6b7280; }
-
-.value-cell { font-family: var(--mono); font-size: 12px; max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
-.secret { color: var(--text); }
-.val { color: var(--accent); }
-.empty { color: var(--text); opacity: 0.4; }
-.desc { color: var(--text); font-size: 12px; max-width: 250px; }
+.value-cell { font-family: var(--font-mono); font-size: 12px; max-width: 200px; overflow: hidden; text-overflow: ellipsis; }
+.secret { color: var(--color-text); }
+.val { color: var(--color-accent); }
+.empty { color: var(--color-text); opacity: 0.4; }
+.desc { color: var(--color-text); font-size: 12px; max-width: 250px; }
 
 /* Feature flags & dep map */
 .section-card {
-  background: var(--code-bg);
-  border: 1px solid var(--border);
+  background: var(--color-surface-sunken);
+  border: 1px solid var(--color-border);
   border-radius: 8px;
   padding: 20px;
   margin-bottom: 20px;
 }
-.section-title { margin: 0 0 14px; font-size: 15px; color: var(--text-h); font-weight: 600; }
-.empty-note { font-size: 13px; color: var(--text); opacity: 0.6; }
-
+.section-title { margin: 0 0 14px; font-size: 15px; color: var(--color-text-heading); font-weight: 600; }
 .flag-grid { display: flex; flex-wrap: wrap; gap: 8px; }
-.flag-badge {
-  padding: 4px 12px;
-  border-radius: 20px;
-  font-family: var(--mono);
-  font-size: 12px;
-  font-weight: 500;
-}
-.flag-on  { background: rgba(34,197,94,0.15); color: #22c55e; border: 1px solid rgba(34,197,94,0.3); }
-.flag-off { background: rgba(107,114,128,0.12); color: #6b7280; border: 1px solid rgba(107,114,128,0.25); }
 
 .dep-table { width: 100%; border-collapse: collapse; }
-.dep-table th, .dep-table td { padding: 9px 12px; text-align: left; border-bottom: 1px solid var(--border); font-size: 13px; }
-.dep-table th { font-weight: 500; color: var(--text); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; }
-tr.dep-warn { background: rgba(239,68,68,0.05); }
+.dep-table th, .dep-table td { padding: 9px 12px; text-align: left; border-bottom: 1px solid var(--color-border); font-size: 13px; }
+.dep-table th { font-weight: 500; color: var(--color-text); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; }
+tr.dep-warn { background: var(--color-danger-bg); }
 
 .env-tag {
   display: inline-block;
   margin-right: 4px;
   padding: 2px 7px;
   border-radius: 4px;
-  font-family: var(--mono);
+  font-family: var(--font-mono);
   font-size: 11px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  color: var(--text-h);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-heading);
 }
-.env-ok   { color: #22c55e; font-size: 12px; }
-.env-missing { color: #ef4444; font-size: 12px; font-family: var(--mono); }
+.env-ok   { color: var(--color-success); font-size: 12px; }
+.env-missing { color: var(--color-danger); font-size: 12px; font-family: var(--font-mono); }
 .warn-icon { margin-left: 4px; font-style: normal; }
 </style>

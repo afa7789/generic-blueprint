@@ -1,4 +1,45 @@
+# Git hooks — the single gate before every commit and push.
+#
+# Time budget (measured with `time lefthook run pre-commit`; the budget is
+# declared here so a slow hook is a bug, not a surprise):
+#
+#   pre-commit   <= 10s   staged-only: formatting + commit hygiene. No test run,
+#                         no typecheck, no network.
+#   commit-msg   <=  2s   commitlint over the message file.
+#   pre-push     <= 15min the relevant suite (lint + unit tests) on a warm cache,
+#                         run in parallel (`parallel: true`) so the wall clock is
+#                         the slowest lane, not the sum.
+#
+# Every lane calls a Makefile target: `make fmt-check`, `make lint`, `make test`
+# are the same entry points a human runs and the same ones CI drives, so a hook
+# never carries a command the gate does not know about.
+
+# Minimum lefthook version that understands `parallel`, `glob` and `{staged_files}`.
+min_version: 1.5.0
+
+pre-commit:
+  parallel: true
+  commands:
+    # Staged Go files only: a committer is never blocked by someone else's
+    # half-finished file sitting in the working tree.
+    gofmt:
+      glob: "*.go"
+      run: make fmt-check FILES="{staged_files}"
+    # Whole-frontend typecheck is deliberately absent: it costs more than the
+    # pre-commit budget and belongs to the pre-push lane.
+
 commit-msg:
   commands:
     commitlint:
       run: npx --no -- commitlint --edit {1}
+
+pre-push:
+  # The two lanes below do not touch each other's files: golangci-lint/vue-tsc
+  # read, `go test`/vitest execute. Running them in parallel keeps a push under
+  # the slowest lane's time instead of the sum.
+  parallel: true
+  commands:
+    lint:
+      run: make lint
+    test:
+      run: make test

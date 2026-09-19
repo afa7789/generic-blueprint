@@ -72,8 +72,8 @@ function dismiss() {
   justify-content: space-between;
   gap: 16px;
   padding: 12px 16px;
-  background: var(--bg);
-  border: 1px solid var(--accent-border);
+  background: var(--color-surface);
+  border: 1px solid var(--color-accent-border);
   border-radius: 12px;
   box-shadow: 0 8px 32px rgba(0, 0, 0, 0.15);
   max-width: 420px;
@@ -101,12 +101,12 @@ function dismiss() {
 
 .pwa-text strong {
   font-size: 14px;
-  color: var(--text-h);
+  color: var(--color-text-heading);
 }
 
 .pwa-text span {
   font-size: 12px;
-  color: var(--text);
+  color: var(--color-text);
 }
 
 .pwa-actions {
@@ -118,8 +118,8 @@ function dismiss() {
 
 .pwa-install {
   padding: 8px 16px;
-  background: var(--accent);
-  color: #fff;
+  background: var(--color-accent);
+  color: var(--color-text-on-accent);
   border: none;
   border-radius: 8px;
   font-size: 13px;
@@ -138,14 +138,14 @@ function dismiss() {
 .pwa-dismiss {
   background: none;
   border: none;
-  color: var(--text);
+  color: var(--color-text);
   cursor: pointer;
   padding: 4px;
   font-size: 14px;
 }
 
 .pwa-dismiss:hover {
-  color: var(--text-h);
+  color: var(--color-text-heading);
 }
 
 /* Transition */

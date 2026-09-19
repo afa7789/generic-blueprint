@@ -31,6 +31,18 @@ This script:
 
 If passwords are omitted, they're generated automatically with `openssl rand`.
 
+### Via CI
+
+`.github/workflows/provision-production-services.yml` runs the same provisioning from GitHub Actions: manual dispatch only (it needs the `confirm` input), with a secret pre-flight, ephemeral SSH config and `ADMIN_IP` passed through the environment (not committed anywhere).
+
+### Re-running it
+
+Provisioning is idempotent and safe to re-run on a live host:
+
+- an existing `/opt/blueprint/.env.production` is the source of truth — re-running never rotates the database/Redis passwords or the JWT secret out from under a running deployment (delete the file to rotate deliberately);
+- users, directories, databases and units are created only when absent, and the database role's password is converged to the env file;
+- an optional ops service that fails to install (Grafana, Prometheus, node_exporter, pgweb, Certbot) does **not** abort the run — it is reported and skipped, and the deployment-critical work still completes.
+
 ### What gets installed
 
 | Software | Method | Version |
@@ -50,8 +62,8 @@ If passwords are omitted, they're generated automatically with `openssl rand`.
 ### What gets configured
 
 - System user `blueprint` (no login shell)
-- Directories: `/opt/blueprint/{api,health,frontend,backups,uploads,logs,scripts}`
-- Systemd units: `blueprint-api.service`, `blueprint-health.service`
+- Directories: `/opt/blueprint/{backups,uploads,logs,scripts,releases,releases/incoming}`
+- Systemd units: `blueprint-api.service`, `blueprint-health.service`, `blueprint-worker.service`
 - PostgreSQL: user `blueprint` + database `blueprint`
 - Redis: password authentication
 - UFW firewall: 22, 80, 443 open; 8081/3000/9090 restricted
@@ -82,7 +94,7 @@ sudo bash /opt/blueprint/scripts/setup-nginx.sh your-domain.com
 ### What it configures
 
 - **Reverse proxy**: `/api/` → `:8080`, `/health` → `:8081`, `/pgweb/` → `:8082`, `/grafana/` → `:3000`
-- **Static files**: Frontend served from `/opt/blueprint/frontend/`
+- **Static files**: Frontend served from `/opt/blueprint/current/frontend/` (through the release symlink)
 - **Compression**: Brotli (level 6) + gzip fallback
 - **SSL**: Certbot with auto-renewal (optional, interactive prompt)
 - **HTTP/2**: Enabled
@@ -138,12 +150,12 @@ Pushing to `main` triggers the pipeline automatically:
 
 1. **CI** runs security, build, lint, test, e2e, and semantic-release.
 2. On success, **deploy.yml** builds a release bundle:
-   - `bin/blueprint-api` + `bin/blueprint-health` (Linux amd64, static)
+   - `bin/blueprint-api` + `bin/blueprint-health` + `bin/blueprint-worker` (Linux amd64, static)
    - `frontend/` (Vue 3 dist)
    - `grafana/` (dashboards + provisioning)
 3. Uploads to `/opt/blueprint/releases/incoming/<sha>/`
 4. Runs `deploy-native.sh <sha>` on the VPS
-5. Health check passes → done. Fails → automatic rollback.
+5. Health check passes → done. Fails → `current` is swapped back to the previous release, the proxy config is restored, and the deploy exits non-zero.
 
 ### Secrets required
 
@@ -178,42 +190,35 @@ make deploy-dry       # Dry run (preview)
 
 ### Deploy flow — deploy-native.sh (on VPS)
 
-1. **Validate** all expected binaries exist in the incoming directory
-2. **Stage** the release to a temporary staging directory
-3. **Preserve** current binaries as `<binary>.previous` for rollback
-4. **Swap** binaries atomically (`install` + `mv`)
-5. **Sync** frontend assets (`rsync --delete`)
-6. **Sync** Grafana dashboards + provisioning (if Grafana is installed)
-7. **Restart** services: `blueprint-api`, `blueprint-health`, `grafana-server`, nginx
-8. **Health check** — 30 retries, 2s interval, `curl /healthz`
-9. **Rollback** automatically if health check fails
-10. **Cleanup** incoming directory and prune releases older than 14 days
+1. **Gate** — verify the uploaded artifact carries all three binaries and the frontend before anything moves
+2. **Publish** — copy the artifact into `releases/<sha>/` through a staging dir and `rename(2)` it in place; an existing release id is reused, never rewritten
+3. **Remember** — record the release serving now as `/opt/blueprint/previous`
+4. **Swap** — `current` → `releases/<sha>` in one `rename(2)`, so a reader sees the old or the new release, never a half-written link
+5. **Restart** — `blueprint-api`, `blueprint-health`, `blueprint-worker` (the units start `/opt/blueprint/current/bin/<binary>`), reload nginx
+6. **Health check** — 30 retries, 2s interval, `curl /healthz`
+7. **Rollback** automatically on failure: swap `current` back to `previous`, restore the proxy config, restart, re-check health, exit non-zero
+8. **Cleanup** — drop `releases/incoming/<sha>/` and keep the newest `BLUEPRINT_KEEP_RELEASES` releases (default 5) besides `current` and `previous`
 
 ### Deploy flow — manual (deploy.sh)
 
-1. **Build** locally: `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-s -w"`
-2. **Upload** via rsync to VPS `/tmp/blueprint-deploy/`
-3. **Backup** current binaries to `.bak`
-4. **Replace** with new binaries
-5. **Restart** systemd services
-6. **Health check** — 10 retries, 2s interval, `curl /healthz`
-7. **Auto-rollback** if health check fails (restore `.bak`, restart)
-8. **Cleanup** temporary files
+1. **Build** locally: `CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags="-s -w"` for api/health/worker
+2. **Upload** the artifact to `releases/incoming/<sha>/` (`<sha>` = `git rev-parse --short=12 HEAD`)
+3. **Upload** `deploy-native.sh` + `lib-release.sh` + `rollback.sh` to `/opt/blueprint/scripts/`
+4. **Activate** by running `deploy-native.sh <sha>` on the host — same gates, same atomic swap, same auto-rollback as CI. The script never writes into the live release.
 
-### Deploy flow — Frontend (manual only)
+### Deploy flow — Frontend
 
-1. **Build** locally: `bun run build`
-2. **Upload** via rsync `dist/` to VPS `/opt/blueprint/frontend/`
-3. **Reload** Nginx
+`deploy.sh --frontend` ships `frontend/` inside a release; nginx serves `/opt/blueprint/current/frontend`, so the site switches with the same atomic swap and reverts with the same rollback. The old `rsync dist/ → /opt/blueprint/frontend` path is gone.
 
 ---
 
 ## 5. Service Control
 
 ```bash
-bash /opt/blueprint/scripts/start.sh          # Start all (api + health)
+bash /opt/blueprint/scripts/start.sh          # Start all (api + health + worker)
 bash /opt/blueprint/scripts/start.sh api      # Start API only
 bash /opt/blueprint/scripts/start.sh health   # Start health monitor only
+bash /opt/blueprint/scripts/start.sh worker   # Start job worker only
 bash /opt/blueprint/scripts/stop.sh           # Stop all
 bash /opt/blueprint/scripts/restart.sh        # Restart all
 ```
@@ -224,7 +229,7 @@ bash /opt/blueprint/scripts/restart.sh        # Restart all
 
 ### Automatic (deploy-native.sh)
 
-If the health check fails after a deploy, `deploy-native.sh` automatically restores the `.previous` binaries from the release directory and restarts the services.
+If the health check fails after a deploy, `deploy-native.sh` swaps `current` back to the `previous` release, restores the proxy config, restarts the services and re-runs the health check. It then exits non-zero.
 
 ### Manual
 
@@ -232,15 +237,16 @@ If the health check fails after a deploy, `deploy-native.sh` automatically resto
 bash /opt/blueprint/scripts/rollback.sh
 ```
 
-Restores previous binaries, restarts services, runs health check.
+Swaps `current` to the `previous` release, restores the proxy config, restarts the services and runs the health check. It refuses to run when there is no previous release recorded, or when the release asked for is already serving.
 
 ### From a specific release
 
-Releases are kept for 14 days under `/opt/blueprint/releases/`. To rollback to a specific release:
+Releases are kept on disk for rollback: everything the prune pass retains is a valid target. To roll back (or re-promote) a specific release:
 
 ```bash
 ls /opt/blueprint/releases/          # find the SHA you want
 bash /opt/blueprint/scripts/deploy-native.sh <sha>
+bash /opt/blueprint/scripts/rollback.sh <sha>
 ```
 
 ---
@@ -282,8 +288,9 @@ bash /opt/blueprint/scripts/backup.sh
 
 - **Method**: `pg_dump -Fc | gzip`
 - **Location**: `/opt/blueprint/backups/blueprint_YYYYMMDD_HHMMSS.dump.gz`
+- **Verification**: the archive is checked with `gzip -t` right after it is written; a truncated dump is deleted and the run fails, so retention and `health.sh` never treat an unreadable file as the newest backup
 - **Retention**: 7 daily, 4 weekly, 12 monthly
-- **S3 upload**: If `AWS_BUCKET` env is set
+- **Off-host mirror**: copied to `s3://$AWS_BUCKET/backups/` when `AWS_BUCKET` is set
 - **Logs**: `/opt/blueprint/logs/backup.log`
 
 ### Restore
@@ -320,57 +327,32 @@ Tests: Brotli, gzip, HTTP/2, Cache-Control, HSTS, X-Frame-Options, X-Content-Typ
 crontab scripts/crontab.example
 ```
 
-```cron
-0 2 * * *    backup.sh        # Database backup daily at 2 AM
-*/5 * * * *  monitor.sh       # Monitoring every 5 minutes
-0 4 * * 0    certbot renew    # SSL renewal check weekly
-0 3 1 * *    log cleanup      # Delete logs older than 30 days
-```
+`scripts/crontab.example` is the versioned source of truth: each line carries its justification, sets its own `PATH`/`SHELL` and writes to its own log under `/opt/blueprint/logs` (backup, monitor, certbot, cleanup), so one noisy duty cannot drown another.
+
+| Schedule | Duty | Log |
+|----------|------|-----|
+| `0 2 * * *` | `backup.sh` — database backup with retention tiers + optional off-host mirror | `backup.log` |
+| `*/5 * * * *` | `monitor.sh` — health/monitor sweep, non-zero exit when unhealthy | `monitor.log` |
+| `0 4 * * 0` | `certbot renew` — TLS renewal, reloads nginx on renewal | `certbot.log` |
+| `0 3 1 * *` | log cleanup — removes `*.log` older than 30 days | `cleanup.log` |
 
 ---
 
 ## 12. Systemd Services
 
-### blueprint-api.service
+The units are versioned in `scripts/systemd/` and installed by `setup-vps.sh` / `install.sh`. Every service:
 
-```ini
-[Unit]
-Description=Blueprint API Server
-After=network.target postgresql.service redis-server.service
+- starts its binary through the release symlink (`ExecStart=/opt/blueprint/current/bin/<binary>`), so activating a release never rewrites a unit;
+- declares its dependencies explicitly (`After=`/`Wants=` on `network-online.target`, `postgresql.service`, `redis-server.service`);
+- runs under the same hardening set: `NoNewPrivileges`, `PrivateTmp`, `PrivateDevices`, `ProtectSystem=strict`, `ProtectHome`, `ProtectKernel*`, `ProtectControlGroups`, `ProtectClock`, `ProtectHostname`, `RestrictSUIDSGID`, `RestrictRealtime`, `RestrictNamespaces`, `RestrictAddressFamilies`, `LockPersonality`, `MemoryDenyWriteExecute`, `SystemCallArchitectures=native` and an empty `CapabilityBoundingSet`.
 
-[Service]
-Type=simple
-User=blueprint
-WorkingDirectory=/opt/blueprint/api
-EnvironmentFile=/opt/blueprint/.env.production
-ExecStart=/opt/blueprint/api/blueprint-api
-Restart=always
-RestartSec=5
-LimitNOFILE=65536
+| Unit | ExecStart | Extra |
+|------|-----------|-------|
+| `blueprint-api.service` | `/opt/blueprint/current/bin/blueprint-api` | `ReadWritePaths=/opt/blueprint/uploads /opt/blueprint/logs`, `LimitNOFILE=65536` |
+| `blueprint-health.service` | `/opt/blueprint/current/bin/blueprint-health` | `PartOf=blueprint-api.service`, no writable host path |
+| `blueprint-worker.service` | `/opt/blueprint/current/bin/blueprint-worker` | `KillSignal=SIGTERM`, `TimeoutStopSec=30` for job draining |
 
-[Install]
-WantedBy=multi-user.target
-```
-
-### blueprint-health.service
-
-```ini
-[Unit]
-Description=Blueprint Health Monitor
-After=network.target
-
-[Service]
-Type=simple
-User=blueprint
-WorkingDirectory=/opt/blueprint/health
-EnvironmentFile=/opt/blueprint/.env.production
-ExecStart=/opt/blueprint/health/blueprint-health
-Restart=always
-RestartSec=5
-
-[Install]
-WantedBy=multi-user.target
-```
+Inspect the effective settings on the host with `systemd-analyze security blueprint-api.service`.
 
 ---
 
@@ -416,24 +398,20 @@ EMAIL_VERIFICATION_REQUIRED=false
 
 ```
 /opt/blueprint/
-├── api/
-│   ├── blueprint-api          # Go binary (live)
-├── health/
-│   ├── blueprint-health       # Health monitor binary (live)
-├── frontend/                  # Vue 3 dist (static)
+├── current -> releases/<sha>/  # Symlink: the release serving traffic
+├── previous -> releases/<sha>/ # Symlink: the target of a rollback
+├── releases/
+│   ├── incoming/              # Staging area for next deploy (empty after promote)
+│   ├── <sha>/                 # Immutable release, never rewritten
+│   │   ├── bin/               # blueprint-api, blueprint-health, blueprint-worker
+│   │   ├── frontend/          # Vue 3 dist (served through `current`)
+│   │   ├── grafana/           # Dashboards + provisioning
+│   │   └── nginx/             # Optional: proxy config this release requires
+│   └── staging-<sha>/         # Transient, cleaned up by trap
 ├── uploads/                   # User uploads
 ├── backups/                   # pg_dump files
 ├── logs/                      # App logs
 ├── scripts/                   # Operational scripts (including deploy-native.sh)
-├── releases/
-│   ├── incoming/              # Staging area for next deploy (empty after promote)
-│   ├── <sha>/                 # Promoted release (keeps .previous for rollback)
-│   │   ├── bin/
-│   │   │   ├── blueprint-api.previous
-│   │   │   └── blueprint-health.previous
-│   │   ├── frontend/
-│   │   └── grafana/
-│   └── staging-<sha>/         # Transient, cleaned up by trap
 └── .env.production            # Environment config
 ```
 
@@ -448,10 +426,11 @@ EMAIL_VERIFICATION_REQUIRED=false
 | `install.sh` | VPS | Lightweight dependency installer |
 | `setup-nginx.sh` | VPS | Nginx + SSL + Brotli config |
 | `setup-monitoring.sh` | VPS | Prometheus + Grafana + Node Exporter |
-| `deploy.sh` | Local | Build + upload + restart + health check (manual fallback) |
-| `deploy-native.sh` | VPS | Promote CI-built artifact + health check + auto-rollback |
+| `deploy.sh` | Local | Build + upload a release, activate it on the host |
+| `deploy-native.sh` | VPS | Publish/activate a release id: gate + atomic swap + health gate + auto-rollback |
+| `lib-release.sh` | VPS | Release primitives shared by `deploy-native.sh` and `rollback.sh` |
 | `start.sh` / `stop.sh` / `restart.sh` | VPS | Service control |
-| `rollback.sh` | VPS | Restore previous binaries |
+| `rollback.sh` | VPS | Activate `/opt/blueprint/previous` (or a release id) |
 | `health.sh` | VPS | 6-check health report (JSON) |
 | `backup.sh` | VPS | pg_dump + retention + S3 |
 | `monitor.sh` | VPS | Full monitoring + Telegram (cron) |

@@ -104,48 +104,47 @@ onMounted(load)
 
 <style scoped>
 h2 { margin: 0 0 4px; }
-.subtitle { color: var(--text); font-size: 14px; margin: 0 0 24px; }
+.subtitle { color: var(--color-text); font-size: 14px; margin: 0 0 24px; }
 
 table { width: 100%; border-collapse: collapse; }
-th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border); font-size: 14px; }
-th { font-weight: 500; color: var(--text); font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; }
+th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--color-border); font-size: 14px; }
+th { font-weight: 500; color: var(--color-text); font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; }
 
-code { font-size: 13px; padding: 2px 6px; background: var(--code-bg); border-radius: 4px; }
-.value { font-family: var(--mono); font-size: 14px; color: var(--accent); font-weight: 500; }
-.desc { color: var(--text); font-size: 13px; max-width: 300px; }
+code { font-size: 13px; padding: 2px 6px; background: var(--color-surface-sunken); border-radius: 4px; }
+.value { font-family: var(--font-mono); font-size: 14px; color: var(--color-accent); font-weight: 500; }
+.desc { color: var(--color-text); font-size: 13px; max-width: 300px; }
 
 .edit-input {
   padding: 6px 10px;
-  border: 1px solid var(--accent);
+  border: 1px solid var(--color-accent);
   border-radius: 4px;
   font-size: 14px;
-  font-family: var(--mono);
+  font-family: var(--font-mono);
   width: 80px;
-  background: var(--bg);
-  color: var(--text-h);
+  background: var(--color-surface);
+  color: var(--color-text-heading);
 }
 
 button {
   padding: 6px 12px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: 4px;
-  background: var(--bg);
-  color: var(--text-h);
+  background: var(--color-surface);
+  color: var(--color-text-heading);
   cursor: pointer;
   font-size: 13px;
   margin-right: 4px;
 }
-.btn-primary { background: var(--accent); color: white; border-color: var(--accent); }
 
 .info-box {
   margin-top: 32px;
   padding: 20px;
-  background: var(--code-bg);
-  border: 1px solid var(--border);
+  background: var(--color-surface-sunken);
+  border: 1px solid var(--color-border);
   border-radius: 8px;
 }
-.info-box h3 { margin: 0 0 12px; font-size: 15px; color: var(--text-h); }
+.info-box h3 { margin: 0 0 12px; font-size: 15px; color: var(--color-text-heading); }
 .info-box ul { padding-left: 20px; margin: 0 0 12px; }
-.info-box li { font-size: 13px; margin: 4px 0; color: var(--text); }
-.info-box p { font-size: 13px; color: var(--text); margin: 8px 0 0; }
+.info-box li { font-size: 13px; margin: 4px 0; color: var(--color-text); }
+.info-box p { font-size: 13px; color: var(--color-text); margin: 8px 0 0; }
 </style>

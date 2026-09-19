@@ -29,12 +29,13 @@
               <td class="mono">{{ job.schedule }}</td>
               <td class="mono">{{ job.handler }}</td>
               <td>
-                <span class="badge" :class="job.is_active ? 'badge-green' : 'badge-yellow'">
-                  {{ job.is_active ? 'active' : 'paused' }}
-                </span>
+                <StatusBadge
+                  :tone="job.is_active ? 'success' : 'warning'"
+                  :label="job.is_active ? 'active' : 'paused'"
+                />
               </td>
-              <td>{{ job.last_run_at ? formatDate(job.last_run_at) : '—' }}</td>
-              <td>{{ job.next_run_at ? formatDate(job.next_run_at) : '—' }}</td>
+              <td>{{ job.last_run_at ? formatDateTime(job.last_run_at) : '—' }}</td>
+              <td>{{ job.next_run_at ? formatDateTime(job.next_run_at) : '—' }}</td>
               <td class="actions">
                 <button v-if="job.is_active" @click="pauseJob(job.id)">Pause</button>
                 <button v-else @click="resumeJob(job.id)">Resume</button>
@@ -60,9 +61,9 @@
                   <tbody>
                     <tr v-for="ex in executions" :key="ex.id">
                       <td>
-                        <span class="badge" :class="execBadgeClass(ex.status)">{{ ex.status }}</span>
+                        <StatusBadge :tone="execTone(ex.status)" :label="ex.status" />
                       </td>
-                      <td>{{ formatDate(ex.started_at) }}</td>
+                      <td>{{ formatDateTime(ex.started_at) }}</td>
                       <td>{{ ex.duration_ms != null ? ex.duration_ms + 'ms' : '—' }}</td>
                       <td class="error-cell">{{ ex.error || '—' }}</td>
                       <td>
@@ -71,7 +72,7 @@
                     </tr>
                   </tbody>
                 </table>
-                <div v-else class="empty">No executions found.</div>
+                <EmptyState v-else title="No executions found." icon="fa-list-check" />
               </td>
             </tr>
           </template>
@@ -101,7 +102,7 @@
           Active
         </label>
         <div class="modal-actions">
-          <button @click="showCreate = false">Cancel</button>
+          <button class="btn" @click="showCreate = false">Cancel</button>
           <button class="btn-primary" @click="createJob">Create</button>
         </div>
       </div>
@@ -113,6 +114,9 @@
 import { ref, onMounted } from 'vue'
 import { api } from '../../services/api'
 import HelperBox from '../../components/admin/HelperBox.vue'
+import StatusBadge from '../../components/common/StatusBadge.vue'
+import EmptyState from '../../components/common/EmptyState.vue'
+import { formatDateTime } from '../../utils/format'
 
 interface Job {
   id: string
@@ -238,15 +242,14 @@ async function createJob() {
   }
 }
 
-function execBadgeClass(status: string) {
-  if (status === 'success') return 'badge-green'
-  if (status === 'failed') return 'badge-red'
-  if (status === 'running') return 'badge-blue'
-  return ''
+const EXEC_TONES: Record<string, 'neutral' | 'info' | 'success' | 'danger'> = {
+  success: 'success',
+  failed: 'danger',
+  running: 'info',
 }
 
-function formatDate(d: string) {
-  return new Date(d).toLocaleString()
+function execTone(status: string) {
+  return EXEC_TONES[status] ?? 'neutral'
 }
 
 onMounted(() => {
@@ -277,11 +280,11 @@ onMounted(() => {
 .admin-table td {
   text-align: left;
   padding: 10px 12px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .admin-table th {
-  color: var(--text);
+  color: var(--color-text);
   font-weight: 500;
   font-size: 12px;
   text-transform: uppercase;
@@ -289,7 +292,7 @@ onMounted(() => {
 }
 
 .mono {
-  font-family: var(--mono);
+  font-family: var(--font-mono);
   font-size: 12px;
 }
 
@@ -300,9 +303,9 @@ onMounted(() => {
 }
 
 .actions button, .actions button {
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text-h);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text-heading);
   padding: 4px 10px;
   border-radius: 4px;
   cursor: pointer;
@@ -310,33 +313,20 @@ onMounted(() => {
 }
 
 .actions button:hover {
-  background: var(--code-bg);
+  background: var(--color-surface-sunken);
 }
-
-.badge {
-  display: inline-block;
-  padding: 2px 8px;
-  border-radius: 12px;
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.badge-green { background: #dcfce7; color: #22c55e; }
-.badge-yellow { background: #fef9c3; color: #ca8a04; }
-.badge-red { background: #fee2e2; color: #ef4444; }
-.badge-blue { background: #dbeafe; color: #3b82f6; }
 
 .executions-cell {
-  background: var(--code-bg);
+  background: var(--color-surface-sunken);
   padding: 12px 20px;
 }
 
 .inner-table {
-  background: var(--bg);
+  background: var(--color-surface);
 }
 
 .error-cell {
-  color: #ef4444;
+  color: var(--color-danger);
   font-size: 12px;
   max-width: 200px;
   overflow: hidden;
@@ -344,91 +334,10 @@ onMounted(() => {
   white-space: nowrap;
 }
 
-.empty {
-  color: var(--text);
-  font-size: 14px;
-  padding: 8px 0;
-}
-
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0,0,0,0.4);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 200;
-}
-
 .modal {
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 24px;
-  width: 400px;
-  max-width: 90vw;
-  display: flex;
   flex-direction: column;
   gap: 12px;
-}
-
-.modal h3 {
-  margin: 0 0 4px;
-}
-
-.modal label {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 13px;
-  color: var(--text);
 }
 
-.checkbox-label {
-  flex-direction: row !important;
-  align-items: center;
-  gap: 8px !important;
-}
-
-.modal input, .modal select {
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text-h);
-  padding: 6px 10px;
-  border-radius: 4px;
-  font-size: 14px;
-}
-
-.modal-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 4px;
-}
-
-.modal-actions button {
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text-h);
-  padding: 6px 14px;
-  border-radius: 4px;
-  cursor: pointer;
-  font-size: 14px;
-}
-
-.btn-primary {
-  background: var(--accent) !important;
-  color: #fff !important;
-  border-color: var(--accent) !important;
-}
-
-.btn-primary:hover {
-  opacity: 0.9;
-}
-
-.error {
-  color: #ef4444;
-  font-size: 14px;
-  margin-bottom: 8px;
-}
 </style>

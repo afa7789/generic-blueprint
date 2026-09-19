@@ -2,26 +2,51 @@ package database
 
 import (
 	"context"
-	"fmt"
 	"time"
 
+	kitdatabase "github.com/afa/blueprint/kit/database"
 	"github.com/redis/go-redis/v9"
 )
 
+// The identity-scoped cache primitives live in the database kit
+// (github.com/afa/blueprint/kit/database) since task T-52; the re-exports below
+// keep the shell's callers compiling against the unchanged API.
+//
+// ponytail: pass-through shim; delete it and this file once cmd/ and
+// internal/ import the kit directly.
+
+// ErrEmptyIdentity and ErrEmptyCacheKind are the database kit's identity-scoped
+// cache errors, re-exported so shell callers keep matching on the same values.
+var (
+	ErrEmptyIdentity  = kitdatabase.ErrEmptyIdentity
+	ErrEmptyCacheKind = kitdatabase.ErrEmptyCacheKind
+)
+
+// BusinessWindow is the kit's cache-lifetime window type.
+type BusinessWindow = kitdatabase.BusinessWindow
+
+// NewRedisClient builds a Redis client from url, delegating to the database kit.
 func NewRedisClient(url string) (*redis.Client, error) {
-	opts, err := redis.ParseURL(url)
-	if err != nil {
-		return nil, fmt.Errorf("parse redis url: %w", err)
-	}
+	return kitdatabase.NewRedisClient(url)
+}
 
-	client := redis.NewClient(opts)
+// CacheKey builds the identity-scoped cache key, delegating to the database kit.
+func CacheKey(identity, kind string) (string, error) {
+	return kitdatabase.CacheKey(identity, kind)
+}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
+// DefaultBusinessWindow returns the kit's default business calendar.
+func DefaultBusinessWindow() BusinessWindow {
+	return kitdatabase.DefaultBusinessWindow()
+}
 
-	if err := client.Ping(ctx).Err(); err != nil {
-		return nil, fmt.Errorf("ping redis: %w", err)
-	}
+// SetIdentityCache stores a value under identity, delegating to the database kit.
+func SetIdentityCache(ctx context.Context, rdb *redis.Client, identity, kind string, value any, window BusinessWindow, t time.Time) error {
+	return kitdatabase.SetIdentityCache(ctx, rdb, identity, kind, value, window, t)
+}
 
-	return client, nil
+// GetIdentityCache reads a value written by SetIdentityCache, delegating to the
+// database kit.
+func GetIdentityCache(ctx context.Context, rdb *redis.Client, identity, kind string) (string, error) {
+	return kitdatabase.GetIdentityCache(ctx, rdb, identity, kind)
 }

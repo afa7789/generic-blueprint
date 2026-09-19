@@ -1,0 +1,56 @@
+# Versioned UI quality budget (FEAT-130).
+#
+# `make ux-review` reads this file: every check below is evaluated against the
+# consolidated report and a violation makes the command exit non-zero, so the
+# same gate that runs locally is the one a CI lane can call.
+#
+#   norms.*            WCAG thresholds the audit measures against (não são
+#                      opinião: WCAG 2.1 AA / 2.2 AA)
+#   severity_max       ceiling of DISTINCT findings per severity (rule +
+#                      selector + state + viewport). Each entry is a frozen
+#                      baseline measured on the tree below and may only ratchet
+#                      DOWN: a new finding fails the gate, a fixed one should
+#                      lower the ceiling. Raw per-capture counts also stay in
+#                      report.totals.findings, but they grow with the number of
+#                      screens that render the same shared shell, so they cannot
+#                      gate a regression.
+#   pipeline_max       ceilings for defects of the pipeline itself; the
+#                      default-state floors must stay at zero.
+#
+# baseline: 2026-09-19, full run over 38 screens / 146 captures (2 viewports)
+# against the docker stack, API answered by .ux-review/fixtures. Measured then:
+#   distinct findings: serious 177, moderate 209, minor 10
+#   gate failures: 2 (admin-config error state throws an unhandled rejection)
+#   determinism: 144 repeat captures compared, 0 byte mismatches
+#   mock coverage: 38 fixtures hit, 0 uncovered endpoints
+# The ceilings below ratchet DOWN only; a run that exceeds one fails.
+
+version: 1
+
+norms:
+  # WCAG 2.1 AA 1.4.3 Contrast (Minimum)
+  contrast_aa: 4.5
+  contrast_aa_large: 3.0
+  large_text_px: 24
+  large_text_bold_px: 18.66
+  # WCAG 2.2 AA 2.5.8 Target Size (Minimum)
+  target_size_px: 24
+  # WCAG 2.1 AA 1.4.10 Reflow: no horizontal overflow of the viewport
+  reflow_overflow_px: 0
+
+severity_max:
+  critical: 0
+  serious: 177
+  moderate: 209
+  minor: 10
+
+pipeline_max:
+  # A screen that renders an empty shell in its default state must never ship.
+  default_capture_failures: 0
+  # Non-default states (loading/empty/error) that render nothing are app gaps:
+  # declared in INVENTORY.md under "Known gaps" and frozen in this baseline.
+  state_capture_failures: 2
+  missing_screenshot: 0
+  determinism_mismatches: 0
+  # Endpoints that fell through to the mock default handler.
+  uncovered_endpoints: 0

@@ -114,7 +114,7 @@ func (h *CouponHandler) AdminDeleteCoupon(c *fiber.Ctx) error {
 		return fiber.NewError(fiber.StatusBadRequest, "id is required")
 	}
 	if err := h.coupons.Delete(c.Context(), id); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, err.Error())
+		return err
 	}
 	return c.JSON(fiber.Map{"deleted": true})
 }

@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "tool": "journey-recorder",
+  "accepted": [
+    {
+      "id": "ab4786e0030a70a9",
+      "category": "http",
+      "severity": "medium",
+      "role": "admin",
+      "route": "/admin/payments",
+      "message": "HTTP 404 /api/v1/admin/pix-config",
+      "reason": "404 conhecido: /api/v1/admin/pix-config ainda não existe no backend; a tela AdminPayments trata a ausência e renderiza o estado padrão. Acompanhar em T-18.",
+      "acceptedAt": "2026-09-19T12:23:43.749Z"
+    }
+  ]
+}

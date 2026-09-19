@@ -1,0 +1,43 @@
+{
+  "name": "@afa/bp-harness-kit",
+  "version": "0.1.0",
+  "description": "Stack-agnostic harness kit: the catalogue-driven UX review pipeline (capture, WCAG audit, budget gate, inventory) shipped as a Node package. Paths, router and app under review belong to the consuming project and are supplied through UX_* env vars; nothing here encodes the repository it was extracted from.",
+  "type": "module",
+  "sideEffects": false,
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
+  "files": [
+    "tools"
+  ],
+  "exports": {
+    "./catalogue": "./tools/catalogue.mjs",
+    "./config": "./tools/config.mjs",
+    "./mocks": "./tools/mocks.mjs",
+    "./render": "./tools/render.mjs",
+    "./audit": "./tools/audit.mjs",
+    "./report": "./tools/report.mjs"
+  },
+  "bin": {
+    "ux-review": "./tools/run.mjs"
+  },
+  "scripts": {
+    "test": "node --test tools/__tests__/*.test.mjs",
+    "check": "node tools/check-kit.mjs"
+  },
+  "dependencies": {
+    "js-yaml": "^4.1.1"
+  },
+  "peerDependencies": {
+    "@playwright/test": ">=1.40.0"
+  },
+  "peerDependenciesMeta": {
+    "@playwright/test": {
+      "optional": true
+    }
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

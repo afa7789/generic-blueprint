@@ -1,0 +1,61 @@
+{
+  "data": [
+    {
+      "author_id": "<id>",
+      "content": null,
+      "cover_image": null,
+      "created_at": "<timestamp>",
+      "excerpt": "release notes",
+      "id": "<id>",
+      "metadata": null,
+      "published_at": "<timestamp>",
+      "slug": "alpha-ships",
+      "status": "published",
+      "title": "Alpha ships"
+    },
+    {
+      "author_id": "<id>",
+      "content": null,
+      "cover_image": null,
+      "created_at": "<timestamp>",
+      "excerpt": null,
+      "id": "<id>",
+      "metadata": null,
+      "published_at": "<timestamp>",
+      "slug": "beta-notes",
+      "status": "published",
+      "title": "Beta notes"
+    }
+  ],
+  "limit": 20,
+  "page": 1,
+  "posts": [
+    {
+      "author_id": "<id>",
+      "content": null,
+      "cover_image": null,
+      "created_at": "<timestamp>",
+      "excerpt": "release notes",
+      "id": "<id>",
+      "metadata": null,
+      "published_at": "<timestamp>",
+      "slug": "alpha-ships",
+      "status": "published",
+      "title": "Alpha ships"
+    },
+    {
+      "author_id": "<id>",
+      "content": null,
+      "cover_image": null,
+      "created_at": "<timestamp>",
+      "excerpt": null,
+      "id": "<id>",
+      "metadata": null,
+      "published_at": "<timestamp>",
+      "slug": "beta-notes",
+      "status": "published",
+      "title": "Beta notes"
+    }
+  ],
+  "total": 2
+}

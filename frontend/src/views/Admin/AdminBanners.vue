@@ -32,9 +32,7 @@
           <td>{{ banner.target_profile || '—' }}</td>
           <td>{{ banner.order_index }}</td>
           <td>
-            <span :class="banner.is_active ? 'badge-active' : 'badge-inactive'">
-              {{ banner.is_active ? 'Active' : 'Inactive' }}
-            </span>
+            <StatusBadge :tone="banner.is_active ? 'success' : 'neutral'" :label="banner.is_active ? 'Active' : 'Inactive'" />
           </td>
           <td class="actions">
             <button class="btn-sm" @click="openEdit(banner)">Edit</button>
@@ -69,7 +67,7 @@
         </label>
         <div class="modal-actions">
           <button class="btn-primary" @click="save">Save</button>
-          <button @click="showModal = false">Cancel</button>
+          <button class="btn" @click="showModal = false">Cancel</button>
         </div>
       </div>
     </div>
@@ -80,6 +78,7 @@
 import { ref, reactive, onMounted } from 'vue'
 import { api } from '../../services/api'
 import HelperBox from '../../components/admin/HelperBox.vue'
+import StatusBadge from '../../components/common/StatusBadge.vue'
 
 interface Banner {
   id: string
@@ -173,11 +172,11 @@ onMounted(load)
 .admin-table td {
   text-align: left;
   padding: 10px 12px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .admin-table th {
-  color: var(--text);
+  color: var(--color-text);
   font-weight: 500;
   font-size: 12px;
   text-transform: uppercase;
@@ -189,23 +188,7 @@ onMounted(load)
   height: 36px;
   object-fit: cover;
   border-radius: 4px;
-  border: 1px solid var(--border);
-}
-
-.badge-active {
-  font-size: 12px;
-  padding: 2px 8px;
-  border-radius: 4px;
-  background: rgba(72, 187, 120, 0.15);
-  color: #48bb78;
-}
-
-.badge-inactive {
-  font-size: 12px;
-  padding: 2px 8px;
-  border-radius: 4px;
-  background: var(--code-bg);
-  color: var(--text);
+  border: 1px solid var(--color-border);
 }
 
 .actions {
@@ -213,107 +196,20 @@ onMounted(load)
   gap: 6px;
 }
 
-.btn-primary {
-  background: var(--accent);
-  color: #fff;
-  border: none;
-  padding: 8px 16px;
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 14px;
-}
-
-.btn-sm {
-  background: none;
-  border: 1px solid var(--border);
-  color: var(--text-h);
-  padding: 4px 10px;
-  border-radius: 4px;
-  cursor: pointer;
-  font-size: 13px;
-}
-
 .btn-danger-sm {
   background: none;
-  border: 1px solid #e53e3e;
-  color: #e53e3e;
+  border: 1px solid var(--color-danger);
+  color: var(--color-danger);
   padding: 4px 10px;
   border-radius: 4px;
   cursor: pointer;
   font-size: 13px;
-}
-
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.4);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 200;
 }
 
 .modal {
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 24px;
-  width: 440px;
-  max-width: 95vw;
-  display: flex;
   flex-direction: column;
   gap: 12px;
-}
-
-.modal h3 {
-  margin: 0 0 4px;
-  font-size: 16px;
-  color: var(--text-h);
-}
-
-.modal label {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 13px;
-  color: var(--text);
 }
 
-.modal input[type="text"],
-.modal input[type="number"] {
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text-h);
-  padding: 7px 10px;
-  border-radius: 4px;
-  font-size: 14px;
-}
-
-.checkbox-label {
-  flex-direction: row !important;
-  align-items: center;
-  gap: 8px !important;
-}
-
-.modal-actions {
-  display: flex;
-  gap: 8px;
-  margin-top: 4px;
-}
-
-.modal-actions button:last-child {
-  background: none;
-  border: 1px solid var(--border);
-  color: var(--text-h);
-  padding: 8px 16px;
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 14px;
-}
-
-.error {
-  color: #e53e3e;
-  margin-bottom: 12px;
-  font-size: 14px;
-}
 </style>

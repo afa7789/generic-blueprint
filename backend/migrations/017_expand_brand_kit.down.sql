@@ -1,0 +1,20 @@
+-- Migration 017 (down): Brand Kit expansion
+ALTER TABLE brand_kit DROP COLUMN IF EXISTS accent_color;
+ALTER TABLE brand_kit DROP COLUMN IF EXISTS accent_bg;
+ALTER TABLE brand_kit DROP COLUMN IF EXISTS accent_border;
+ALTER TABLE brand_kit DROP COLUMN IF EXISTS text_color;
+ALTER TABLE brand_kit DROP COLUMN IF EXISTS text_heading_color;
+ALTER TABLE brand_kit DROP COLUMN IF EXISTS bg_color;
+ALTER TABLE brand_kit DROP COLUMN IF EXISTS border_color;
+ALTER TABLE brand_kit DROP COLUMN IF EXISTS code_bg_color;
+ALTER TABLE brand_kit DROP COLUMN IF EXISTS dark_accent_color;
+ALTER TABLE brand_kit DROP COLUMN IF EXISTS dark_accent_bg;
+ALTER TABLE brand_kit DROP COLUMN IF EXISTS dark_accent_border;
+ALTER TABLE brand_kit DROP COLUMN IF EXISTS dark_text_color;
+ALTER TABLE brand_kit DROP COLUMN IF EXISTS dark_text_heading_color;
+ALTER TABLE brand_kit DROP COLUMN IF EXISTS dark_bg_color;
+ALTER TABLE brand_kit DROP COLUMN IF EXISTS dark_border_color;
+ALTER TABLE brand_kit DROP COLUMN IF EXISTS dark_code_bg_color;
+ALTER TABLE brand_kit DROP COLUMN IF EXISTS heading_font;
+ALTER TABLE brand_kit DROP COLUMN IF EXISTS mono_font;
+ALTER TABLE brand_kit DROP COLUMN IF EXISTS base_font_size;

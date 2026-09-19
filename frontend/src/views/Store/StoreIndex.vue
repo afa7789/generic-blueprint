@@ -10,7 +10,7 @@
 
     <div v-if="loading" class="loading">Loading products...</div>
     <div v-else-if="error" class="error">{{ error }}</div>
-    <div v-else-if="products.length === 0" class="empty">No products found.</div>
+    <EmptyState v-else-if="products.length === 0" title="No products found." icon="fa-store" />
     <div v-else class="product-grid">
       <div
         v-for="product in products"
@@ -25,7 +25,7 @@
             :alt="product.name"
           />
           <div v-else class="product-image-placeholder">No Image</div>
-          <span v-if="product.is_pre_sale" class="badge badge-presale">Pre-Sale</span>
+          <span v-if="product.is_pre_sale" class="presale-overlay"><StatusBadge tone="info" label="Pre-Sale" /></span>
         </div>
         <div class="product-info">
           <h3 class="product-name">{{ product.name }}</h3>
@@ -45,6 +45,8 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { api } from '../../services/api'
+import StatusBadge from '../../components/common/StatusBadge.vue'
+import EmptyState from '../../components/common/EmptyState.vue'
 import { formatCurrency } from '../../utils/currency'
 
 interface Product {
@@ -128,10 +130,10 @@ onMounted(() => {
 
 .category-filter {
   padding: 8px 12px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: 6px;
-  background: var(--bg);
-  color: var(--text);
+  background: var(--color-surface);
+  color: var(--color-text);
   font-size: 14px;
   cursor: pointer;
 }
@@ -158,22 +160,22 @@ onMounted(() => {
 }
 
 .product-card {
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: 8px;
   overflow: hidden;
   cursor: pointer;
   transition: box-shadow 0.2s;
-  background: var(--bg);
+  background: var(--color-surface);
 }
 
 .product-card:hover {
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-md);
 }
 
 .product-image {
   position: relative;
   aspect-ratio: 4/3;
-  background: var(--code-bg);
+  background: var(--color-surface-sunken);
   overflow: hidden;
 }
 
@@ -189,24 +191,14 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--text);
+  color: var(--color-text);
   font-size: 14px;
 }
 
-.badge {
+.presale-overlay {
   position: absolute;
-  top: 8px;
-  right: 8px;
-  padding: 2px 8px;
-  border-radius: 4px;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.badge-presale {
-  background: var(--accent-bg);
-  color: var(--accent);
-  border: 1px solid var(--accent-border);
+  top: var(--space-2);
+  right: var(--space-2);
 }
 
 .product-info {
@@ -216,7 +208,7 @@ onMounted(() => {
 .product-name {
   margin: 0 0 8px;
   font-size: 16px;
-  color: var(--text-h);
+  color: var(--color-text-heading);
   font-weight: 500;
 }
 
@@ -224,7 +216,7 @@ onMounted(() => {
   margin: 0;
   font-size: 18px;
   font-weight: 600;
-  color: var(--accent);
+  color: var(--color-accent);
 }
 
 .pagination {
@@ -235,37 +227,10 @@ onMounted(() => {
   margin-top: 32px;
 }
 
-.btn {
-  padding: 8px 16px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  cursor: pointer;
-  font-size: 14px;
-  background: var(--bg);
-  color: var(--text);
-  transition: box-shadow 0.2s;
-}
-
-.btn:hover:not(:disabled) {
-  box-shadow: var(--shadow);
-}
-
-.btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.loading, .empty {
-  color: var(--text);
+.loading {
+  color: var(--color-text-muted);
   padding: 40px;
   text-align: center;
 }
 
-.error {
-  color: #ef4444;
-  padding: 16px;
-  border: 1px solid #ef4444;
-  border-radius: 6px;
-  margin-bottom: 16px;
-}
 </style>

@@ -1,7 +1,6 @@
 package middleware
 
 import (
-	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -30,21 +29,24 @@ func AppLog(repo domain.AppLogRepository) fiber.Handler {
 		}
 
 		status := c.Response().StatusCode()
+		requestID := RequestIDFrom(c)
 		meta := map[string]interface{}{
 			"method":      c.Method(),
 			"path":        path,
 			"status_code": status,
 			"duration_ms": time.Since(start).Milliseconds(),
+			"request_id":  requestID,
 		}
+		ctx := applog.WithRequestID(c.UserContext(), requestID)
 
 		message := fmt.Sprintf("%s %s", c.Method(), path)
 		switch {
 		case status >= fiber.StatusInternalServerError:
-			logger.Error(context.Background(), message, meta)
+			logger.Error(ctx, message, meta)
 		case status >= fiber.StatusBadRequest:
-			logger.Warn(context.Background(), message, meta)
+			logger.Warn(ctx, message, meta)
 		case c.Method() != fiber.MethodGet:
-			logger.Info(context.Background(), message, meta)
+			logger.Info(ctx, message, meta)
 		}
 
 		return err

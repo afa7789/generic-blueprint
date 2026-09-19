@@ -6,7 +6,39 @@
     <link rel="icon" type="image/png" href="/icon.png" />
     <link rel="apple-touch-icon" href="/icon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#ffffff" />
+    <!-- seo:start -->
+    <!--
+      Valores padrão do shell SPA (rotas não pré-renderizadas). O plugin
+      blueprint:prerender-public-routes substitui este bloco por rota.
+    -->
     <title>Blueprint</title>
+    <meta name="description" content="Full-stack foundation with Go + Vue 3: landing page, admin panel, e-commerce, payments, blog, health monitoring, and production-grade deployment." />
+    <meta name="robots" content="index, follow" />
+    <!-- seo:end -->
+    <!--
+      Anti-FOUC: aplica tema/contraste/tamanho de fonte persistidos antes do
+      primeiro paint. Mesmas chaves e mesma semântica de
+      src/composables/useAccessibility.ts (data-theme só em light/dark; 'system'
+      fica sem atributo e o @media decide).
+
+      CSP: script inline — se nginx/default.conf sair de report-only para
+      enforced, este bloco precisa de hash/nonce na diretiva script-src.
+    -->
+    <script>
+      ;(function () {
+        try {
+          var root = document.documentElement
+          var mode = localStorage.getItem('theme-mode')
+          if (mode === 'light' || mode === 'dark') root.setAttribute('data-theme', mode)
+          if (localStorage.getItem('high-contrast') === 'true') root.classList.add('high-contrast')
+          var offset = parseInt(localStorage.getItem('font-size-offset') || '0', 10)
+          if (offset) root.style.fontSize = 18 + offset + 'px'
+        } catch (e) {
+          /* storage bloqueado ou indisponível: mantém os defaults do CSS */
+        }
+      })()
+    </script>
   </head>
   <body>
     <div id="app"></div>

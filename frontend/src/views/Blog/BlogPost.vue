@@ -25,6 +25,7 @@
 import { ref, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from '../../services/api'
+import { formatDate } from '../../utils/format'
 
 interface Post {
   id: string
@@ -54,10 +55,6 @@ async function fetchPost() {
   }
 }
 
-function formatDate(dateStr: string) {
-  return new Date(dateStr).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })
-}
-
 onMounted(fetchPost)
 </script>
 
@@ -70,7 +67,7 @@ onMounted(fetchPost)
 }
 
 .back-link {
-  color: var(--accent);
+  color: var(--color-accent);
   text-decoration: none;
   font-size: 14px;
   display: inline-block;
@@ -81,22 +78,16 @@ onMounted(fetchPost)
   text-decoration: underline;
 }
 
-.loading, .error {
+.loading {
   padding: 40px;
   text-align: center;
-}
-
-.error {
-  color: #ef4444;
-  border: 1px solid #ef4444;
-  border-radius: 6px;
 }
 
 .post-cover {
   margin-bottom: 32px;
   border-radius: 8px;
   overflow: hidden;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
 }
 
 .post-cover img {
@@ -112,18 +103,18 @@ onMounted(fetchPost)
 .post-meta {
   margin: 0 0 12px;
   font-size: 14px;
-  color: var(--text);
+  color: var(--color-text);
 }
 
 .post-content {
   line-height: 1.7;
-  color: var(--text);
+  color: var(--color-text);
 }
 
 .post-content :deep(h1),
 .post-content :deep(h2),
 .post-content :deep(h3) {
-  color: var(--text-h);
+  color: var(--color-text-heading);
   margin-top: 32px;
   margin-bottom: 12px;
 }
@@ -138,11 +129,11 @@ onMounted(fetchPost)
 }
 
 .post-content :deep(a) {
-  color: var(--accent);
+  color: var(--color-accent);
 }
 
 .post-content :deep(pre) {
-  background: var(--code-bg);
+  background: var(--color-surface-sunken);
   padding: 16px;
   border-radius: 6px;
   overflow-x: auto;

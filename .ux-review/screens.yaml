@@ -1,0 +1,302 @@
+# Screen catalogue — single source of truth for the UX review matrix (FEAT-113).
+#
+# The tools under tools/ never hard-code a route: whatever is listed here is
+# what gets captured and audited. Editing this file changes the matrix without
+# touching tool code.
+#
+#   id        stable slug; names the generated PNG/report entry
+#   route     concrete path navigated (params resolved, e.g. /blog/hello-world)
+#   component file under frontend/src that the route resolves to
+#   role      session used to reach the screen: anonymous | user | operator | admin
+#   states    render states captured for the screen: default | loading | empty | error
+#   data      API endpoints the screen renders from — required for any state
+#             other than `default`; each one needs the matching fixture variant
+#             (states.loading is provided by the mock layer, no fixture needed)
+#
+# Validation (tools/catalogue.mjs) fails the run before a browser opens when a
+# route is missing from the router, a component file is absent, the declared
+# role cannot satisfy the route meta, or a declared state has no fixture.
+
+version: 1
+
+# Artifacts the pipeline produces for every catalogued screen.
+evidence:
+  - screenshot          # .ux-review/out/shots/<id>.<state>.<viewport>.png
+  - audit               # WCAG findings at .ux-review/out/report.json
+  - render-gate         # assertion result recorded with each capture
+
+viewports:
+  desktop:
+    width: 1440
+    height: 900
+  mobile:
+    width: 390
+    height: 844
+
+screens:
+  # === public ===
+  - id: landing
+    route: /
+    component: views/Landing.vue
+    role: anonymous
+    states: [default]
+
+  - id: login
+    route: /login
+    component: views/Login.vue
+    role: anonymous
+    states: [default]
+
+  - id: register
+    route: /register
+    component: views/Register.vue
+    role: anonymous
+    states: [default]
+
+  - id: forgot-password
+    route: /forgot-password
+    component: views/ForgotPassword.vue
+    role: anonymous
+    states: [default]
+
+  - id: legal-page
+    route: /legal/terms
+    component: views/LegalPage.vue
+    role: anonymous
+    states: [default, error]
+    data: ['GET /api/v1/legal/:slug']
+
+  - id: brand-kit
+    route: /brand-kit
+    component: views/BrandKit.vue
+    role: anonymous
+    states: [default]
+
+  - id: linktree
+    route: /linktree
+    component: views/Linktree.vue
+    role: anonymous
+    states: [default, empty]
+    data: ['GET /api/v1/linktree']
+
+  # === store ===
+  - id: store-index
+    route: /store
+    component: views/Store/StoreIndex.vue
+    role: anonymous
+    states: [default, empty, loading]
+    data: ['GET /api/v1/products', 'GET /api/v1/categories']
+
+  # The cart lives in localStorage only, so the default capture (fresh browser
+  # context) already is the empty-cart state — there is no endpoint to serve an
+  # empty variant from.
+  - id: store-cart
+    route: /store/cart
+    component: views/Store/Cart.vue
+    role: anonymous
+    states: [default]
+
+  - id: store-checkout
+    route: /store/checkout
+    component: views/Store/Checkout.vue
+    role: user
+    states: [default, empty]
+    data: ['GET /api/v1/user/saved-cards']
+
+  - id: store-orders
+    route: /store/orders
+    component: views/Store/OrderHistory.vue
+    role: user
+    states: [default, empty, error]
+    data: ['GET /api/v1/orders/me']
+
+  - id: product-detail
+    route: /store/1
+    component: views/Store/ProductDetail.vue
+    role: anonymous
+    states: [default, error]
+    data: ['GET /api/v1/products/:id']
+
+  # === blog ===
+  - id: blog-index
+    route: /blog
+    component: views/Blog/BlogIndex.vue
+    role: anonymous
+    states: [default, empty, loading]
+    data: ['GET /api/v1/blog']
+
+  - id: blog-post
+    route: /blog/hello-blueprint
+    component: views/Blog/BlogPost.vue
+    role: anonymous
+    states: [default, error]
+    data: ['GET /api/v1/blog/:slug']
+
+  # === account ===
+  - id: operator-dashboard
+    route: /operator
+    component: views/Operator/OperatorDashboard.vue
+    role: operator
+    states: [default, empty]
+    data: ['GET /api/v1/admin/orders']
+
+  - id: user-profile
+    route: /user/profile
+    component: views/User/UserProfile.vue
+    role: user
+    states: [default]
+    data: ['GET /api/v1/user/profile']
+
+  - id: user-password
+    route: /user/password
+    component: views/User/UserPassword.vue
+    role: user
+    states: [default]
+
+  - id: user-cards
+    route: /user/cards
+    component: views/User/UserCards.vue
+    role: user
+    states: [default, error]
+    data: ['GET /api/v1/user/saved-cards']
+
+  - id: user-orders
+    route: /user/orders
+    component: views/User/UserOrders.vue
+    role: user
+    states: [default, empty, error]
+    data: ['GET /api/v1/orders/me']
+
+  # === admin ===
+  - id: admin-users
+    route: /admin/users
+    component: views/Admin/AdminUsers.vue
+    role: admin
+    states: [default, empty, loading, error]
+    data: ['GET /api/v1/admin/users']
+
+  - id: admin-waitlist
+    route: /admin/waitlist
+    component: views/Admin/AdminWaitlist.vue
+    role: admin
+    states: [default, empty, error]
+    data: ['GET /api/v1/waitlist']
+
+  - id: admin-features
+    route: /admin/features
+    component: views/Admin/AdminFeatureFlags.vue
+    role: admin
+    states: [default]
+    data: ['GET /api/v1/admin/features']
+
+  - id: admin-banners
+    route: /admin/banners
+    component: views/Admin/AdminBanners.vue
+    role: admin
+    states: [default, empty]
+    data: ['GET /api/v1/admin/banners']
+
+  - id: admin-linktree
+    route: /admin/linktree
+    component: views/Admin/AdminLinktree.vue
+    role: admin
+    states: [default, empty]
+    data: ['GET /api/v1/admin/linktree']
+
+  - id: admin-theme
+    route: /admin/theme
+    component: views/Admin/AdminBrandKit.vue
+    role: admin
+    states: [default]
+    data: ['GET /api/v1/admin/brand-kit']
+
+  - id: admin-email-groups
+    route: /admin/email-groups
+    component: views/Admin/AdminEmailGroups.vue
+    role: admin
+    states: [default, empty]
+    data: ['GET /api/v1/admin/email-groups']
+
+  - id: admin-blog
+    route: /admin/blog
+    component: views/Admin/AdminBlog.vue
+    role: admin
+    states: [default, empty]
+    data: ['GET /api/v1/admin/blog']
+
+  - id: admin-jobs
+    route: /admin/jobs
+    component: views/Admin/AdminJobs.vue
+    role: admin
+    states: [default, empty, loading]
+    data: ['GET /api/v1/admin/jobs']
+
+  - id: admin-tools
+    route: /admin/tools
+    component: views/Admin/AdminTools.vue
+    role: admin
+    states: [default]
+    data: ['GET /api/v1/admin/tools']
+
+  - id: admin-logs
+    route: /admin/logs
+    component: views/Admin/AdminLogs.vue
+    role: admin
+    states: [default, empty, error]
+    data: ['GET /api/v1/admin/logs']
+
+  - id: admin-audit
+    route: /admin/audit
+    component: views/Admin/AdminAudit.vue
+    role: admin
+    states: [default, empty, loading]
+    data: ['GET /api/v1/admin/audit']
+
+  - id: admin-legal
+    route: /admin/legal
+    component: views/Admin/AdminLegal.vue
+    role: admin
+    states: [default, empty]
+    data: ['GET /api/v1/admin/legal']
+
+  - id: admin-security
+    route: /admin/security
+    component: views/Admin/AdminSecurity.vue
+    role: admin
+    states: [default, empty]
+    data: ['GET /api/v1/admin/security']
+
+  - id: admin-config
+    route: /admin/config
+    component: views/Admin/AdminConfig.vue
+    role: admin
+    states: [default, error]
+    data: ['GET /api/v1/admin/config/env']
+
+  - id: admin-products
+    route: /admin/products
+    component: views/Admin/AdminProducts.vue
+    role: admin
+    states: [default]
+    data: ['GET /api/v1/admin/products', 'GET /api/v1/admin/categories']
+
+  - id: admin-orders
+    route: /admin/orders
+    component: views/Admin/AdminOrders.vue
+    role: admin
+    states: [default, empty]
+    data: ['GET /api/v1/admin/orders']
+
+  - id: admin-coupons
+    route: /admin/coupons
+    component: views/Admin/AdminCoupons.vue
+    role: admin
+    states: [default, empty]
+    data: ['GET /api/v1/admin/coupons']
+
+  - id: admin-payments
+    route: /admin/payments
+    component: views/Admin/AdminPayments.vue
+    role: admin
+    states: [default]
+    data: ['GET /api/v1/admin/pix-config']

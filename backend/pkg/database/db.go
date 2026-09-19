@@ -1,35 +1,16 @@
 package database
 
 import (
-	"context"
-	"fmt"
-	"time"
-
+	kitdatabase "github.com/afa/blueprint/kit/database"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// NewPool builds a Postgres pool from dsn. The implementation is the database
+// kit primitive (github.com/afa/blueprint/kit/database); this wrapper keeps the
+// shell's existing callers compiling against the unchanged API.
+//
+// ponytail: pass-through shim; delete it and this file once cmd/ and
+// internal/ import the kit directly.
 func NewPool(dsn string) (*pgxpool.Pool, error) {
-	cfg, err := pgxpool.ParseConfig(dsn)
-	if err != nil {
-		return nil, fmt.Errorf("parse db config: %w", err)
-	}
-
-	cfg.MaxConns = 25
-	cfg.MinConns = 5
-	cfg.HealthCheckPeriod = 30 * time.Second
-
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
-	pool, err := pgxpool.NewWithConfig(ctx, cfg)
-	if err != nil {
-		return nil, fmt.Errorf("create pool: %w", err)
-	}
-
-	if err := pool.Ping(ctx); err != nil {
-		pool.Close()
-		return nil, fmt.Errorf("ping db: %w", err)
-	}
-
-	return pool, nil
+	return kitdatabase.NewPool(dsn)
 }

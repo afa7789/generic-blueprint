@@ -6,9 +6,14 @@
 
     <div v-if="loading" class="loading">Loading orders...</div>
     <div v-else-if="error" class="error">{{ error }}</div>
-    <div v-else-if="orders.length === 0" class="empty">
-      You have no orders yet. <router-link to="/store">Start shopping</router-link>
-    </div>
+    <EmptyState
+      v-else-if="orders.length === 0"
+      title="No orders yet."
+      description="Your orders will appear here after you check out."
+      icon="fa-receipt"
+    >
+      <router-link to="/store">Start shopping</router-link>
+    </EmptyState>
     <div v-else class="orders-list">
       <div v-for="order in orders" :key="order.id" class="order-card">
         <div class="order-header">
@@ -16,7 +21,7 @@
             <span class="order-id">#{{ order.id.slice(0, 8) }}</span>
             <span class="order-date">{{ formatDate(order.created_at) }}</span>
           </div>
-          <span class="order-status" :class="`status-${order.status}`">{{ order.status }}</span>
+          <StatusBadge :tone="orderTone(order.status)" :label="order.status" />
         </div>
         <div class="order-body">
           <div class="order-total">
@@ -36,7 +41,10 @@
 import { ref, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from '../../services/api'
+import StatusBadge from '../../components/common/StatusBadge.vue'
+import EmptyState from '../../components/common/EmptyState.vue'
 import { formatCurrency } from '../../utils/currency'
+import { formatDate } from '../../utils/format'
 
 interface Order {
   id: string
@@ -65,8 +73,16 @@ async function fetchOrders() {
   }
 }
 
-function formatDate(dateStr: string) {
-  return new Date(dateStr).toLocaleDateString()
+const ORDER_TONES: Record<string, 'neutral' | 'info' | 'success' | 'warning' | 'danger'> = {
+  pending: 'warning',
+  paid: 'success',
+  shipped: 'info',
+  delivered: 'success',
+  cancelled: 'danger',
+}
+
+function orderTone(status: string) {
+  return ORDER_TONES[status] ?? 'neutral'
 }
 
 onMounted(async () => {
@@ -102,29 +118,12 @@ onMounted(async () => {
 }
 
 .success-banner {
-  background: rgba(34, 197, 94, 0.1);
-  border: 1px solid #22c55e;
+  background: var(--color-success-bg);
+  border: 1px solid var(--color-success);
   border-radius: 6px;
   padding: 12px 16px;
-  color: #22c55e;
+  color: var(--color-success);
   margin-bottom: 20px;
-}
-
-.loading, .empty {
-  padding: 40px;
-  text-align: center;
-  color: var(--text);
-}
-
-.empty a {
-  color: var(--accent);
-}
-
-.error {
-  color: #ef4444;
-  padding: 16px;
-  border: 1px solid #ef4444;
-  border-radius: 6px;
 }
 
 .orders-list {
@@ -134,7 +133,7 @@ onMounted(async () => {
 }
 
 .order-card {
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: 8px;
   overflow: hidden;
 }
@@ -144,35 +143,21 @@ onMounted(async () => {
   align-items: center;
   justify-content: space-between;
   padding: 16px 20px;
-  background: var(--code-bg);
-  border-bottom: 1px solid var(--border);
+  background: var(--color-surface-sunken);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .order-id {
-  font-family: var(--mono);
+  font-family: var(--font-mono);
   font-weight: 600;
-  color: var(--text-h);
+  color: var(--color-text-heading);
   margin-right: 12px;
 }
 
 .order-date {
   font-size: 13px;
-  color: var(--text);
+  color: var(--color-text);
 }
-
-.order-status {
-  font-size: 13px;
-  font-weight: 600;
-  padding: 3px 10px;
-  border-radius: 4px;
-  text-transform: capitalize;
-}
-
-.status-pending { background: rgba(234, 179, 8, 0.15); color: #ca8a04; }
-.status-paid { background: rgba(34, 197, 94, 0.15); color: #16a34a; }
-.status-shipped { background: rgba(59, 130, 246, 0.15); color: #2563eb; }
-.status-delivered { background: rgba(34, 197, 94, 0.2); color: #15803d; }
-.status-cancelled { background: rgba(239, 68, 68, 0.15); color: #dc2626; }
 
 .order-body {
   padding: 16px 20px;
@@ -185,19 +170,19 @@ onMounted(async () => {
 
 .order-total {
   font-size: 15px;
-  color: var(--text);
+  color: var(--color-text);
   display: flex;
   gap: 8px;
   align-items: center;
 }
 
 .order-total strong {
-  color: var(--text-h);
+  color: var(--color-text-heading);
 }
 
 .tracking {
   font-size: 13px;
-  color: var(--text);
+  color: var(--color-text);
 }
 
 @media (max-width: 600px) {

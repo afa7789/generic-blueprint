@@ -80,7 +80,7 @@ onMounted(async () => {
 
 <style scoped>
 .footer {
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--color-border);
   padding: 32px 20px;
   text-align: left;
 }
@@ -101,18 +101,18 @@ onMounted(async () => {
   font-size: 16px;
   font-weight: 500;
   margin-bottom: 8px;
-  color: var(--text-h);
+  color: var(--color-text-heading);
 }
 
 .footer-section a {
-  color: var(--text);
+  color: var(--color-text);
   text-decoration: none;
   font-size: 14px;
   transition: color 0.2s;
 }
 
 .footer-section a:hover {
-  color: var(--accent);
+  color: var(--color-accent);
 }
 
 .footer-section-brand {
@@ -139,18 +139,18 @@ onMounted(async () => {
   width: 18px;
   height: 18px;
   border-radius: 999px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
 }
 
 .brand-meta {
   margin: 0 0 4px;
   font-size: 13px;
-  color: var(--text);
+  color: var(--color-text);
 }
 
 .footer-bottom {
   font-size: 14px;
-  color: var(--text);
+  color: var(--color-text);
 }
 
 .legal-links {
@@ -161,13 +161,13 @@ onMounted(async () => {
 }
 
 .legal-links a {
-  color: var(--text);
+  color: var(--color-text);
   text-decoration: none;
   font-size: 13px;
   transition: color 0.2s;
 }
 
 .legal-links a:hover {
-  color: var(--accent);
+  color: var(--color-accent);
 }
 </style>

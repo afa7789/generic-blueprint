@@ -1,0 +1,27 @@
+# Blackbox exporter modules (T-29 / FEAT-064).
+#
+# Probes run from outside the application: reachability of the edge over HTTP
+# and the certificate actually served over HTTPS. The results are scraped through
+# Prometheus (scripts/prometheus.yml) and alerted on in
+# scripts/prometheus/rules/blueprint.yml.
+
+modules:
+  # Plain HTTP probe: 2xx is success. Used for the stack's own edge.
+  http_2xx:
+    prober: http
+    timeout: 5s
+    http:
+      valid_status_codes: [200]
+      preferred_ip_protocol: ip4
+
+  # HTTPS probe with certificate inspection: `probe_ssl_earliest_cert_expiry`
+  # is the unix timestamp of the certificate that expires first in the chain,
+  # which is what the 7-day and 2-day rules compare against time().
+  https_2xx:
+    prober: http
+    timeout: 10s
+    http:
+      valid_status_codes: [200]
+      preferred_ip_protocol: ip4
+      tls_config:
+        insecure_skip_verify: false

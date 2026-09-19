@@ -1,0 +1,232 @@
+/*
+ * Design tokens - single source of truth for the frontend design system.
+ * Contract and token map: ./DESIGN.md
+ *
+ * Layers
+ *   1. brand-kit inputs - legacy names (--bg, --text, --accent, ...) written at
+ *      runtime by frontend/src/composables/useTheme.ts. Components must NOT read
+ *      these; they exist so the runtime brand-kit keeps overriding the theme.
+ *   2. semantic tokens - what components consume (--color-*, --font-*, --space-*,
+ *      --radius-*, --shadow-*, --focus-*). Colors alias layer 1, so a brand-kit
+ *      override on a legacy name propagates to every semantic token.
+ *   3. scales - typography, spacing, radius, elevation, focus ring.
+ *   4. utilities - sanctioned primitives for new components.
+ *
+ * Enforced by frontend/scripts/check-tokens.sh: no hex literal and no retired
+ * token outside this file.
+ */
+
+:root {
+  color-scheme: light dark;
+
+  /* ---- Layer 1: brand-kit inputs (light) ------------------------------- */
+  --bg: #fff;
+  --text: #6b6375;
+  --text-h: #08060d;
+  --border: #e5e4e7;
+  --code-bg: #f4f3ec;
+  --accent: #2644ec;
+  --accent-bg: rgba(59, 85, 255, 0.1);
+  --accent-border: rgba(59, 85, 255, 0.5);
+  --social-bg: rgba(244, 243, 236, 0.5);
+  --shadow:
+    rgba(0, 0, 0, 0.1) 0 10px 15px -3px, rgba(0, 0, 0, 0.05) 0 4px 6px -2px;
+  --sans: system-ui, 'Segoe UI', Roboto, sans-serif;
+  --heading: system-ui, 'Segoe UI', Roboto, sans-serif;
+  --mono: ui-monospace, Consolas, monospace;
+  --filter-icon: none;
+
+  /* ---- Layer 2: semantic tokens (light) -------------------------------- */
+  /* surface */
+  --color-surface: var(--bg);
+  --color-surface-raised: #fff;
+  --color-surface-subtle: var(--social-bg);
+  --color-surface-sunken: var(--code-bg);
+  /* text */
+  --color-text: var(--text);
+  --color-text-heading: var(--text-h);
+  --color-text-muted: #726d7a;
+  --color-text-on-accent: #fff;
+  /* border */
+  --color-border: var(--border);
+  --color-border-strong: #c9c7cd;
+  /* overlay scrim behind modals and panels */
+  --color-scrim: rgb(0 0 0 / 45%);
+  /* accent */
+  --color-accent: var(--accent);
+  --color-accent-bg: var(--accent-bg);
+  --color-accent-border: var(--accent-border);
+  /* status */
+  --color-success: #15803d;
+  --color-success-bg: rgba(21, 128, 61, 0.12);
+  --color-warning: #b45309;
+  --color-warning-bg: rgba(180, 83, 9, 0.12);
+  --color-danger: #dc2626;
+  --color-danger-bg: rgba(220, 38, 38, 0.12);
+  --color-info: #1d4ed8;
+  --color-info-bg: rgba(29, 78, 216, 0.12);
+
+  /* ---- Layer 3: scales (theme independent) ----------------------------- */
+  --font-sans: var(--sans);
+  --font-heading: var(--heading);
+  --font-mono: var(--mono);
+
+  --font-size-xs: 13px;
+  --font-size-sm: 15px;
+  --font-size-md: 16px;
+  --font-size-lg: 18px;
+  --font-size-xl: 20px;
+  --font-size-2xl: 24px;
+  --font-size-3xl: 36px;
+  --font-size-4xl: 56px;
+
+  --font-weight-regular: 400;
+  --font-weight-medium: 500;
+  --font-weight-semibold: 600;
+  --font-weight-bold: 700;
+
+  --line-height-tight: 1.18;
+  --line-height-snug: 1.35;
+  --line-height-normal: 1.45;
+  --line-height-relaxed: 1.6;
+
+  --letter-spacing-tight: -0.03em;
+  --letter-spacing-snug: -0.01em;
+  --letter-spacing-normal: 0.01em;
+  --letter-spacing-wide: 0.05em;
+
+  --space-0: 0;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 28px;
+  --space-8: 32px;
+  --space-9: 36px;
+  --space-10: 40px;
+  --space-11: 44px;
+  --space-12: 48px;
+
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-full: 9999px;
+
+  /* ---- elevations (light) ---------------------------------------------- */
+  --shadow-sm: rgba(0, 0, 0, 0.06) 0 1px 2px;
+  --shadow-md: var(--shadow);
+  --shadow-lg:
+    rgba(0, 0, 0, 0.1) 0 20px 25px -5px, rgba(0, 0, 0, 0.05) 0 8px 10px -6px;
+
+  /* ---- focus ring (alias of the theme accent) -------------------------- */
+  --focus-ring-width: 2px;
+  --focus-ring-offset: 2px;
+  --focus-ring-color: var(--color-accent);
+  --focus-ring: var(--focus-ring-width) solid var(--focus-ring-color);
+}
+
+/* ---- Layer 2: semantic tokens (dark, system preference) ---------------- */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+
+    --bg: #16171d;
+    --text: #9ca3af;
+    --text-h: #f3f4f6;
+    --border: #2e303a;
+    --code-bg: #1f2028;
+    --accent: #c084fc;
+    --accent-bg: rgba(192, 132, 252, 0.15);
+    --accent-border: rgba(192, 132, 252, 0.5);
+    --social-bg: rgba(47, 48, 58, 0.5);
+    --shadow:
+      rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
+    --filter-icon: invert(1) brightness(2);
+
+    --color-surface-raised: #1f2028;
+    --color-text-muted: #8b93a1;
+    --color-text-on-accent: #16171d;
+    --color-border-strong: #3f424f;
+    /* overlay scrim behind modals and panels */
+    --color-scrim: rgb(0 0 0 / 65%);
+    --color-success: #4ade80;
+    --color-success-bg: rgba(74, 222, 128, 0.16);
+    --color-warning: #fbbf24;
+    --color-warning-bg: rgba(251, 191, 36, 0.16);
+    --color-danger: #f87171;
+    --color-danger-bg: rgba(248, 113, 113, 0.16);
+    --color-info: #60a5fa;
+    --color-info-bg: rgba(96, 165, 250, 0.16);
+
+    --shadow-sm: rgba(0, 0, 0, 0.4) 0 1px 2px;
+    --shadow-lg:
+      rgba(0, 0, 0, 0.5) 0 20px 25px -5px, rgba(0, 0, 0, 0.3) 0 8px 10px -6px;
+  }
+}
+
+/* ---- Layer 2: semantic tokens (dark, explicit opt-in) ------------------ */
+/* Kept in sync with the media block above by the tokens smoke test. */
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  --bg: #16171d;
+  --text: #9ca3af;
+  --text-h: #f3f4f6;
+  --border: #2e303a;
+  --code-bg: #1f2028;
+  --accent: #c084fc;
+  --accent-bg: rgba(192, 132, 252, 0.15);
+  --accent-border: rgba(192, 132, 252, 0.5);
+  --social-bg: rgba(47, 48, 58, 0.5);
+  --shadow:
+    rgba(0, 0, 0, 0.4) 0 10px 15px -3px, rgba(0, 0, 0, 0.25) 0 4px 6px -2px;
+  --filter-icon: invert(1) brightness(2);
+
+  --color-surface-raised: #1f2028;
+  --color-text-muted: #8b93a1;
+  --color-text-on-accent: #16171d;
+  --color-border-strong: #3f424f;
+  /* overlay scrim behind modals and panels */
+  --color-scrim: rgb(0 0 0 / 65%);
+  --color-success: #4ade80;
+  --color-success-bg: rgba(74, 222, 128, 0.16);
+  --color-warning: #fbbf24;
+  --color-warning-bg: rgba(251, 191, 36, 0.16);
+  --color-danger: #f87171;
+  --color-danger-bg: rgba(248, 113, 113, 0.16);
+  --color-info: #60a5fa;
+  --color-info-bg: rgba(96, 165, 250, 0.16);
+
+  --shadow-sm: rgba(0, 0, 0, 0.4) 0 1px 2px;
+  --shadow-lg:
+    rgba(0, 0, 0, 0.5) 0 20px 25px -5px, rgba(0, 0, 0, 0.3) 0 8px 10px -6px;
+}
+
+/* ---- High contrast (WCAG 1.4.6 / 1.4.11) ------------------------------- */
+.high-contrast {
+  --text: #000 !important;
+  --text-h: #000 !important;
+  --bg: #fff !important;
+  --border: #000 !important;
+  --accent: #0000ff !important;
+}
+
+.high-contrast[data-theme='dark'] {
+  --text: #fff !important;
+  --text-h: #fff !important;
+  --bg: #000 !important;
+  --border: #fff !important;
+  --accent: #00ffff !important;
+}
+
+/* ---- Layer 4: utilities ------------------------------------------------ */
+/* Sanctioned focus treatment for new components; existing components migrate
+ * to it as they are touched. */
+.u-focus-ring:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}

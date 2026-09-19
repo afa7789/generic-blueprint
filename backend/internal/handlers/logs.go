@@ -79,7 +79,7 @@ func (h *LogsHandler) ListLogs(c *fiber.Ctx) error {
 
 	logs, total, err := h.appLogs.List(c.Context(), level, source, search, from, to, offset, limit)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, err.Error())
+		return err
 	}
 	return c.JSON(fiber.Map{"data": logs, "total": total, "page": page, "limit": limit})
 }
@@ -150,7 +150,7 @@ func (h *LogsHandler) ListAuditLogs(c *fiber.Ctx) error {
 
 	logs, total, err := h.auditLogs.List(c.Context(), userID, action, resource, from, to, offset, limit)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, err.Error())
+		return err
 	}
 	return c.JSON(fiber.Map{"data": logs, "total": total, "page": page, "limit": limit})
 }
@@ -158,7 +158,7 @@ func (h *LogsHandler) ListAuditLogs(c *fiber.Ctx) error {
 func (h *LogsHandler) GetLogConfig(c *fiber.Ctx) error {
 	cfg, err := h.logConfig.Get(c.Context())
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, err.Error())
+		return err
 	}
 	return c.JSON(cfg)
 }
@@ -166,10 +166,10 @@ func (h *LogsHandler) GetLogConfig(c *fiber.Ctx) error {
 func (h *LogsHandler) UpdateLogConfig(c *fiber.Ctx) error {
 	var cfg domain.LogConfig
 	if err := c.BodyParser(&cfg); err != nil {
-		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+		return domain.ErrInvalidInput
 	}
 	if err := h.logConfig.Update(c.Context(), &cfg); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, err.Error())
+		return err
 	}
 	return c.JSON(cfg)
 }
@@ -178,26 +178,26 @@ func (h *LogsHandler) CleanupLogs(c *fiber.Ctx) error {
 	var req cleanupLogsRequest
 	if len(c.Body()) > 0 {
 		if err := c.BodyParser(&req); err != nil {
-			return fiber.NewError(fiber.StatusBadRequest, err.Error())
+			return domain.ErrInvalidInput
 		}
 	}
 
 	if req.All {
 		deleted, err := h.appLogs.Cleanup(c.Context(), 0)
 		if err != nil {
-			return fiber.NewError(fiber.StatusInternalServerError, err.Error())
+			return err
 		}
 		return c.JSON(fiber.Map{"deleted": deleted})
 	}
 
 	cfg, err := h.logConfig.Get(c.Context())
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, err.Error())
+		return err
 	}
 
 	deleted, err := h.appLogs.Cleanup(c.Context(), cfg.RetentionDays)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, err.Error())
+		return err
 	}
 	return c.JSON(fiber.Map{"deleted": deleted})
 }

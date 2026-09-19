@@ -72,14 +72,20 @@ type paymentTestEnv struct {
 
 func setupPaymentApp(t *testing.T, stripeKey, publishableKey string) *paymentTestEnv {
 	t.Helper()
+	return setupPaymentAppWithSecret(t, stripeKey, publishableKey, "")
+}
+
+func setupPaymentAppWithSecret(t *testing.T, stripeKey, publishableKey, webhookSecret string) *paymentTestEnv {
+	t.Helper()
 	mock := newStripeMock(t)
 
-	app := fiber.New()
+	app := fiber.New(fiber.Config{ErrorHandler: handlers.ErrorHandler})
 	orders := testutil.NewMockOrderRepo()
 	users := testutil.NewMockUserRepo()
 	cfg := &config.Config{
 		StripeKey:            stripeKey,
 		StripePublishableKey: publishableKey,
+		StripeWebhookSecret:  webhookSecret,
 		FrontendURL:          "http://localhost:5173",
 	}
 
@@ -101,11 +107,29 @@ func setupPaymentApp(t *testing.T, stripeKey, publishableKey string) *paymentTes
 		Total:  120.50,
 	}, nil)
 
-	h := handlers.NewPaymentHandler(orders, users, nil, cfg, nil)
+	pixCfg := testutil.NewMockPixConfigRepo()
+	if err := pixCfg.Update(t.Context(), &domain.PixConfig{
+		PixKey:      "chave@pix.test",
+		Beneficiary: "Blueprint",
+		City:        "SAO PAULO",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	h := handlers.NewPaymentHandler(orders, users, pixCfg, config.NewStore(cfg), nil)
 
 	app.Post("/payments/stripe", func(c *fiber.Ctx) error {
 		c.Locals("user_id", userID)
 		return h.CreateStripePayment(c)
+	})
+	app.Post("/payments/stripe/webhook", h.StripeWebhook)
+	app.Post("/payments/pix", func(c *fiber.Ctx) error {
+		c.Locals("user_id", userID)
+		return h.CreatePixPayment(c)
+	})
+	app.Post("/payments/pix/:order_id/receipt", func(c *fiber.Ctx) error {
+		c.Locals("user_id", userID)
+		return h.UploadPixReceipt(c)
 	})
 
 	return &paymentTestEnv{
@@ -121,8 +145,13 @@ func setupPaymentApp(t *testing.T, stripeKey, publishableKey string) *paymentTes
 
 func doPostJSON(t *testing.T, app *fiber.App, body any) (int, map[string]any) {
 	t.Helper()
+	return doPostJSONPath(t, app, "/payments/stripe", body)
+}
+
+func doPostJSONPath(t *testing.T, app *fiber.App, path string, body any) (int, map[string]any) {
+	t.Helper()
 	buf, _ := json.Marshal(body)
-	req := httptest.NewRequest(http.MethodPost, "/payments/stripe", bytes.NewReader(buf))
+	req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(buf))
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req, -1)
 	if err != nil {
@@ -280,4 +309,196 @@ func TestCreateStripePayment_ForbidsNilOwnerOrder(t *testing.T) {
 	if statusCode != fiber.StatusForbidden {
 		t.Fatalf("expected 403 for nil-owner order, got %d", statusCode)
 	}
+}
+
+// The PIX path takes an order id from the body exactly like the Stripe path, so
+// it must enforce the same ownership boundary: another user's order is refused.
+func TestCreatePixPayment_ForbidsOtherUserOrder(t *testing.T) {
+	env := setupPaymentApp(t, "sk_test", "pk_test")
+	other := "user-2"
+	otherPtr := other
+	_ = env.orders.Create(t.Context(), &domain.Order{ID: "order-2", UserID: &otherPtr, Status: "pending", Total: 10}, nil)
+
+	statusCode, _ := doPostJSONPath(t, env.app, "/payments/pix", map[string]any{"order_id": "order-2"})
+	if statusCode != fiber.StatusForbidden {
+		t.Fatalf("expected 403 for another user's order, got %d", statusCode)
+	}
+}
+
+// An order with no owner is payable by no one, on the PIX path as on Stripe's.
+func TestCreatePixPayment_ForbidsNilOwnerOrder(t *testing.T) {
+	env := setupPaymentApp(t, "sk_test", "pk_test")
+	_ = env.orders.Create(t.Context(), &domain.Order{ID: "order-nil", UserID: nil, Status: "pending", Total: 10}, nil)
+
+	statusCode, _ := doPostJSONPath(t, env.app, "/payments/pix", map[string]any{"order_id": "order-nil"})
+	if statusCode != fiber.StatusForbidden {
+		t.Fatalf("expected 403 for nil-owner order, got %d", statusCode)
+	}
+}
+
+// The owner still gets a charge: the ownership check must not block the
+// legitimate caller.
+func TestCreatePixPayment_AllowsOwner(t *testing.T) {
+	env := setupPaymentApp(t, "sk_test", "pk_test")
+
+	statusCode, body := doPostJSONPath(t, env.app, "/payments/pix", map[string]any{"order_id": env.orderID})
+	if statusCode != fiber.StatusOK {
+		t.Fatalf("expected 200, got %d (%v)", statusCode, body)
+	}
+	if brcode, _ := body["brcode"].(string); brcode == "" {
+		t.Fatalf("expected a PIX brcode in the response: %v", body)
+	}
+
+	order, err := env.orders.FindByID(t.Context(), env.orderID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if order.PaymentMethod == nil || *order.PaymentMethod != "pix_manual" {
+		t.Fatalf("the owner's order was not marked for PIX payment: %+v", order.PaymentMethod)
+	}
+}
+
+// UploadPixReceipt identifies the order by path parameter, but the ownership
+// rule is the shared one: orders.user_id is nullable (004_create_store.up.sql,
+// ON DELETE SET NULL), so a nil owner is an orphaned/system order that no
+// caller may upload a receipt for — refused exactly as CreatePixPayment
+// refuses it.
+func TestUploadPixReceipt_ForbidsNilOwnerOrder(t *testing.T) {
+	env := setupPaymentApp(t, "sk_test", "pk_test")
+	pixMethod := "pix_manual"
+	_ = env.orders.Create(t.Context(), &domain.Order{
+		ID:            "order-nil",
+		UserID:        nil,
+		Status:        "pending",
+		Total:         10,
+		PaymentMethod: &pixMethod,
+	}, nil)
+
+	statusCode, body := doPostJSONPath(t, env.app, "/payments/pix/order-nil/receipt", nil)
+	if statusCode != fiber.StatusForbidden {
+		t.Fatalf("expected 403 for nil-owner order, got %d (%v)", statusCode, body)
+	}
+}
+
+// linkOrderToIntent makes env.orderID findable by the payment intent id a
+// webhook delivery names — the lookup the handler does before marking paid.
+func linkOrderToIntent(t *testing.T, env *paymentTestEnv, paymentIntentID string) {
+	t.Helper()
+	if err := env.orders.UpdatePayment(t.Context(), env.orderID, "stripe", paymentIntentID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// succeededEvent is a payment_intent.succeeded delivery naming intentFor and
+// reporting the given settled amount (minor unit) and currency.
+func succeededEvent(t *testing.T, intentFor string, amountReceived int, currency string) []byte {
+	t.Helper()
+	payload, err := json.Marshal(map[string]any{
+		"id":          "evt_test_1",
+		"object":      "event",
+		"api_version": stripe.APIVersion,
+		"type":        "payment_intent.succeeded",
+		"data": map[string]any{
+			"object": map[string]any{
+				"id":              intentFor,
+				"object":          "payment_intent",
+				"amount_received": amountReceived,
+				"amount":          amountReceived,
+				"currency":        currency,
+				"status":          "succeeded",
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return payload
+}
+
+func assertOrderStatus(t *testing.T, env *paymentTestEnv, want string) {
+	t.Helper()
+	order, err := env.orders.FindByID(t.Context(), env.orderID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if order.Status != want {
+		t.Fatalf("order status = %q, want %q", order.Status, want)
+	}
+}
+
+// With no signing secret the route must fail closed: validating against an
+// empty HMAC key accepts anything an attacker can sign, and the order would be
+// marked paid for free.
+func TestStripeWebhook_NoSecretRefusesDeliveryAndLeavesOrderPending(t *testing.T) {
+	env := setupPaymentApp(t, "sk_test", "pk_test")
+	linkOrderToIntent(t, env, "pi_test_abc")
+
+	payload := succeededEvent(t, "pi_test_abc", 12050, "brl")
+	// Exactly the forgery the reviewer proved: signed with the empty key.
+	body, signature := signedWebhook(t, payload, "")
+
+	if got := deliverWebhook(t, env.app, body, signature); got != fiber.StatusServiceUnavailable {
+		t.Fatalf("webhook with no configured secret = %d, want 503", got)
+	}
+	assertOrderStatus(t, env, "pending")
+}
+
+// A signature computed with the empty key must be refused even when the
+// deployment has a real secret configured.
+func TestStripeWebhook_EmptyKeySignatureRefused(t *testing.T) {
+	env := setupPaymentAppWithSecret(t, "sk_test", "pk_test", "whsec_real")
+	linkOrderToIntent(t, env, "pi_test_abc")
+
+	payload := succeededEvent(t, "pi_test_abc", 12050, "brl")
+	body, signature := signedWebhook(t, payload, "")
+
+	if got := deliverWebhook(t, env.app, body, signature); got != fiber.StatusBadRequest {
+		t.Fatalf("empty-key signature = %d, want 400", got)
+	}
+	assertOrderStatus(t, env, "pending")
+}
+
+// A correctly signed delivery whose amount disagrees with the order is
+// acknowledged and ignored, never marked paid.
+func TestStripeWebhook_AmountMismatchDoesNotMarkPaid(t *testing.T) {
+	env := setupPaymentAppWithSecret(t, "sk_test", "pk_test", "whsec_real")
+	linkOrderToIntent(t, env, "pi_test_abc")
+
+	payload := succeededEvent(t, "pi_test_abc", 1, "brl")
+	body, signature := signedWebhook(t, payload, "whsec_real")
+
+	if got := deliverWebhook(t, env.app, body, signature); got != fiber.StatusOK {
+		t.Fatalf("mismatched amount delivery = %d, want 200 (acknowledged, ignored)", got)
+	}
+	assertOrderStatus(t, env, "pending")
+}
+
+// Currency is part of the check: a same-amount charge in another currency is
+// not this order's payment.
+func TestStripeWebhook_CurrencyMismatchDoesNotMarkPaid(t *testing.T) {
+	env := setupPaymentAppWithSecret(t, "sk_test", "pk_test", "whsec_real")
+	linkOrderToIntent(t, env, "pi_test_abc")
+
+	payload := succeededEvent(t, "pi_test_abc", 12050, "usd")
+	body, signature := signedWebhook(t, payload, "whsec_real")
+
+	if got := deliverWebhook(t, env.app, body, signature); got != fiber.StatusOK {
+		t.Fatalf("mismatched currency delivery = %d, want 200 (acknowledged, ignored)", got)
+	}
+	assertOrderStatus(t, env, "pending")
+}
+
+// The genuine delivery — right secret, intent, amount and currency — still
+// marks the order paid.
+func TestStripeWebhook_MatchingDeliveryMarksPaid(t *testing.T) {
+	env := setupPaymentAppWithSecret(t, "sk_test", "pk_test", "whsec_real")
+	linkOrderToIntent(t, env, "pi_test_abc")
+
+	payload := succeededEvent(t, "pi_test_abc", 12050, "brl")
+	body, signature := signedWebhook(t, payload, "whsec_real")
+
+	if got := deliverWebhook(t, env.app, body, signature); got != fiber.StatusOK {
+		t.Fatalf("matching delivery = %d, want 200", got)
+	}
+	assertOrderStatus(t, env, "paid")
 }

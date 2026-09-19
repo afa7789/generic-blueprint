@@ -1,3 +1,7 @@
+# Config golangci-lint v2 (schema: https://raw.githubusercontent.com/golangci/golangci-lint/v2.0.2/jsonschema/golangci.jsonschema.json)
+#
+# Regra de exceção (FEAT-132): toda exceção abaixo tem um `# rationale:`.
+# Exceção nova sem rationale deve ser rejeitada na revisão.
 version: "2"
 
 run:
@@ -5,41 +9,59 @@ run:
   tests: true
 
 linters:
-  default: none
+  # Baseline "standard" (errcheck, govet, ineffassign, staticcheck, unused) em vez de
+  # `none` + lista manual: o que entra por padrão é auditado, não presumido.
+  default: standard
   enable:
-    - errcheck
-    - govet
-    - ineffassign
-    - staticcheck
-    - unused
-    - gocritic
-    - misspell
-    - unconvert
-    - unparam
     - bodyclose
     - errname
     - errorlint
+    - gocritic
+    - misspell
     - revive
+    - unconvert
+    - unparam
 
   settings:
     revive:
       rules:
         - name: var-naming
+        # rationale: `exported` exige comentário em todo símbolo exportado; os pacotes
+        # de domínio já são documentados e o resto usa nomes autoexplicativos.
+        # Reavaliar quando o pacote virar API pública (kit).
         - name: exported
           disabled: true
     gocritic:
       disabled-checks:
+        # rationale: cadeias if/else de 3+ ramos são o idioma do domínio
+        # (validação de payload, seleção de provider por tipo).
         - ifElseChain
+        # rationale: switch de caso único marca ponto de extensão (novos tipos/providers);
+        # reescrever como if esconde essa intenção.
         - singleCaseSwitch
+
+  exclusions:
+    rules:
+      # rationale: em `_test.go` a falha da asserção já é o sinal; errcheck em
+      # `defer Close()` de fixture e unparam em helper de tabela geram ruído sem risco.
+      - path: _test\.go
+        linters:
+          - errcheck
+          - unparam
+      # rationale: main() de cmd/server é o único ponto que decide abortar o boot com
+      # log.Fatalf (DB, migrações, storage, listen) depois de registrar `defer stop()` e
+      # `defer pool.Close()`. Nesses caminhos o processo já está terminando e o SO libera
+      # handler de sinal e conexões, então os defers pendentes não deixam recurso vivo;
+      # converter main() em `run() error` só para satisfazer o checker reindentaria as
+      # ~580 linhas do arquivo sem mudar status de saída nem mensagem.
+      - path: cmd/server/main\.go
+        text: exitAfterDefer
+        linters:
+          - gocritic
 
 issues:
   max-issues-per-linter: 0
   max-same-issues: 0
-  exclude-rules:
-    - path: _test\.go
-      linters:
-        - errcheck
-        - unparam
 
 formatters:
   enable:

@@ -1,19 +1,18 @@
 package handlers
 
 import (
-	"bytes"
 	"encoding/json"
 	"encoding/xml"
 	"errors"
-	"io"
 	"log"
-	"net/http"
 	"regexp"
 	"strings"
 	"time"
 
 	"github.com/afa/blueprint/backend/internal/domain"
 	"github.com/afa/blueprint/backend/pkg/config"
+	"github.com/afa/blueprint/backend/pkg/httpx"
+	"github.com/afa/blueprint/backend/pkg/llm"
 	"github.com/gofiber/fiber/v2"
 )
 
@@ -24,7 +23,14 @@ type BlogHandler struct {
 	blog    domain.BlogRepository
 	cfg     *config.Config
 	storage domain.Storage
+	// ai is the LLM provider behind AdminAIGenerate, built from the OpenAI API
+	// key at construction time. Nil means the boundary is not configured and
+	// the route answers 503.
+	ai llm.Provider
 }
+
+// defaultBlogModel is the model the blog generator asks the provider for.
+const defaultBlogModel = "gpt-4o-mini"
 
 type blogAIResponse struct {
 	Title   string `json:"title"`
@@ -92,7 +98,31 @@ type atomFeed struct {
 }
 
 func NewBlogHandler(blog domain.BlogRepository, cfg *config.Config, storage domain.Storage) *BlogHandler {
-	return &BlogHandler{blog: blog, cfg: cfg, storage: storage}
+	var provider llm.Provider
+	if cfg != nil && cfg.OpenAIKey != "" {
+		provider = llm.NewOpenAIProvider(llm.OpenAIProviderConfig{
+			Name:   "openai",
+			APIKey: cfg.OpenAIKey,
+			Model:  defaultBlogModel,
+			ClientOptions: httpx.Options{
+				Timeout: 45 * time.Second,
+				Retry:   httpx.RetryPolicy{BaseDelay: time.Second},
+				Breaker: httpx.BreakerConfig{
+					FailureThreshold: 5,
+					OpenTimeout:      time.Minute,
+				},
+				// ponytail: no Calendar is set for OpenAI; add one when a
+				// maintenance schedule is published.
+			},
+		})
+	}
+
+	return &BlogHandler{
+		blog:    blog,
+		cfg:     cfg,
+		storage: storage,
+		ai:      provider,
+	}
 }
 
 func slugify(s string) string {
@@ -116,7 +146,7 @@ func (h *BlogHandler) ListPublished(c *fiber.Ctx) error {
 	page, limit, offset := paginate(c)
 	posts, total, err := h.blog.List(c.Context(), "published", offset, limit)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, err.Error())
+		return err
 	}
 	return c.JSON(fiber.Map{"data": posts, "posts": posts, "total": total, "page": page, "limit": limit})
 }
@@ -150,7 +180,7 @@ func (h *BlogHandler) GetBySlug(c *fiber.Ctx) error {
 func (h *BlogHandler) RSSFeed(c *fiber.Ctx) error {
 	posts, _, err := h.blog.List(c.Context(), "published", 0, 20)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, err.Error())
+		return err
 	}
 
 	items := make([]rssItem, len(posts))
@@ -186,7 +216,7 @@ func (h *BlogHandler) RSSFeed(c *fiber.Ctx) error {
 
 	xmlStr, err := feedToXML(feed)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, err.Error())
+		return err
 	}
 
 	c.Set("Content-Type", "application/rss+xml; charset=utf-8")
@@ -202,7 +232,7 @@ func (h *BlogHandler) RSSFeed(c *fiber.Ctx) error {
 func (h *BlogHandler) AtomFeed(c *fiber.Ctx) error {
 	posts, _, err := h.blog.List(c.Context(), "published", 0, 20)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, err.Error())
+		return err
 	}
 
 	entries := make([]atomEntry, len(posts))
@@ -254,7 +284,7 @@ func (h *BlogHandler) AtomFeed(c *fiber.Ctx) error {
 
 	xmlStr, err := feedToXML(feed)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, err.Error())
+		return err
 	}
 
 	c.Set("Content-Type", "application/atom+xml; charset=utf-8")
@@ -273,7 +303,7 @@ func (h *BlogHandler) AdminListPosts(c *fiber.Ctx) error {
 	page, limit, offset := paginate(c)
 	posts, total, err := h.blog.List(c.Context(), "", offset, limit)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, err.Error())
+		return err
 	}
 	return c.JSON(fiber.Map{"data": posts, "total": total, "page": page, "limit": limit})
 }
@@ -295,7 +325,7 @@ func (h *BlogHandler) AdminCreatePost(c *fiber.Ctx) error {
 		Status     string  `json:"status"`
 	}
 	if err := c.BodyParser(&body); err != nil {
-		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+		return domain.ErrInvalidInput
 	}
 	if body.Title == "" {
 		return fiber.NewError(fiber.StatusBadRequest, "title is required")
@@ -325,7 +355,7 @@ func (h *BlogHandler) AdminCreatePost(c *fiber.Ctx) error {
 	applyPublishedState(post)
 
 	if err := h.blog.Create(c.Context(), post); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, err.Error())
+		return err
 	}
 	return c.Status(fiber.StatusCreated).JSON(post)
 }
@@ -353,7 +383,7 @@ func (h *BlogHandler) AdminUpdatePost(c *fiber.Ctx) error {
 		Status     *string `json:"status"`
 	}
 	if err := c.BodyParser(&body); err != nil {
-		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+		return domain.ErrInvalidInput
 	}
 
 	if body.Title != nil {
@@ -377,7 +407,7 @@ func (h *BlogHandler) AdminUpdatePost(c *fiber.Ctx) error {
 	applyPublishedState(post)
 
 	if err := h.blog.Update(c.Context(), post); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, err.Error())
+		return err
 	}
 	return c.JSON(post)
 }
@@ -390,7 +420,7 @@ func (h *BlogHandler) AdminUpdatePost(c *fiber.Ctx) error {
 func (h *BlogHandler) AdminDeletePost(c *fiber.Ctx) error {
 	id := c.Params("id")
 	if err := h.blog.Delete(c.Context(), id); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, err.Error())
+		return err
 	}
 	return c.SendStatus(fiber.StatusNoContent)
 }
@@ -425,7 +455,7 @@ func (h *BlogHandler) AdminUploadCover(c *fiber.Ctx) error {
 
 	post.CoverImage = &url
 	if err := h.blog.Update(c.Context(), post); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, err.Error())
+		return err
 	}
 	return c.JSON(fiber.Map{"cover_image": url})
 }
@@ -438,7 +468,7 @@ func (h *BlogHandler) AdminUploadCover(c *fiber.Ctx) error {
 // @Security    BearerAuth
 // @Router      /admin/blog/ai-generate [post]
 func (h *BlogHandler) AdminAIGenerate(c *fiber.Ctx) error {
-	if h.cfg.OpenAIKey == "" {
+	if h.ai == nil {
 		return fiber.NewError(fiber.StatusServiceUnavailable, "OPENAI_KEY is not configured")
 	}
 
@@ -446,87 +476,56 @@ func (h *BlogHandler) AdminAIGenerate(c *fiber.Ctx) error {
 		Prompt string `json:"prompt"`
 	}
 	if err := c.BodyParser(&body); err != nil {
-		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+		return domain.ErrInvalidInput
 	}
 	if body.Prompt == "" {
 		return fiber.NewError(fiber.StatusBadRequest, "prompt is required")
 	}
 
-	payload := map[string]interface{}{
-		"model": "gpt-4o-mini",
-		"messages": []map[string]string{
+	notAdditional := false
+	req := llm.Request{
+		UserID:      localUserID(c),
+		Feature:     "blog_draft",
+		Temperature: 0.7,
+		Messages: []llm.Message{
 			{
-				"role":    "system",
-				"content": "You write polished blog drafts for a SaaS product. Return valid JSON only.",
+				Role:    llm.RoleSystem,
+				Content: "You write polished blog drafts for a SaaS product. Return valid JSON only.",
 			},
 			{
-				"role":    "user",
-				"content": "Write a blog draft based on this prompt:\n\n" + body.Prompt + "\n\nReturn JSON with title, slug, excerpt, and content. The content should be HTML with headings and paragraphs.",
+				Role:    llm.RoleUser,
+				Content: "Write a blog draft based on this prompt:\n\n" + body.Prompt + "\n\nReturn JSON with title, slug, excerpt, and content. The content should be HTML with headings and paragraphs.",
 			},
 		},
-		"response_format": map[string]interface{}{
-			"type": "json_schema",
-			"json_schema": map[string]interface{}{
-				"name":   "blog_post_draft",
-				"strict": true,
-				"schema": map[string]interface{}{
-					"type": "object",
-					"properties": map[string]interface{}{
-						"title":   map[string]string{"type": "string"},
-						"slug":    map[string]string{"type": "string"},
-						"excerpt": map[string]string{"type": "string"},
-						"content": map[string]string{"type": "string"},
-					},
-					"required":             []string{"title", "slug", "excerpt", "content"},
-					"additionalProperties": false,
-				},
+		StructuredOutput: &llm.JSONSchema{
+			Type: "object",
+			Properties: map[string]llm.JSONSchema{
+				"title":   {Type: "string"},
+				"slug":    {Type: "string"},
+				"excerpt": {Type: "string"},
+				"content": {Type: "string"},
 			},
+			Required:             []string{"title", "slug", "excerpt", "content"},
+			AdditionalProperties: &notAdditional,
 		},
 	}
 
-	bodyBytes, err := json.Marshal(payload)
+	resp, err := h.ai.Complete(c.Context(), req)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, err.Error())
+		var rate *httpx.RateLimitError
+		switch {
+		case errors.Is(err, httpx.ErrCircuitOpen):
+			return fiber.NewError(fiber.StatusServiceUnavailable, "OpenAI temporarily unavailable")
+		case errors.As(err, &rate):
+			return fiber.NewError(fiber.StatusTooManyRequests, "OpenAI rate limited; retry in "+rate.RetryAfter.String())
+		case errors.Is(err, llm.ErrNoProvider):
+			return fiber.NewError(fiber.StatusServiceUnavailable, "no LLM provider available")
+		default:
+			return fiber.NewError(fiber.StatusBadGateway, "failed to reach OpenAI")
+		}
 	}
 
-	req, err := http.NewRequestWithContext(c.Context(), http.MethodPost, "https://api.openai.com/v1/chat/completions", bytes.NewReader(bodyBytes))
-	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, err.Error())
-	}
-
-	req.Header.Set("Authorization", "Bearer "+h.cfg.OpenAIKey)
-	req.Header.Set("Content-Type", "application/json")
-
-	client := &http.Client{Timeout: 45 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		return fiber.NewError(fiber.StatusBadGateway, "failed to reach OpenAI")
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	raw, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return fiber.NewError(fiber.StatusBadGateway, "failed to read OpenAI response")
-	}
-	if resp.StatusCode >= http.StatusBadRequest {
-		return fiber.NewError(fiber.StatusBadGateway, string(raw))
-	}
-
-	var response struct {
-		Choices []struct {
-			Message struct {
-				Content string `json:"content"`
-			} `json:"message"`
-		} `json:"choices"`
-	}
-	if err := json.Unmarshal(raw, &response); err != nil {
-		return fiber.NewError(fiber.StatusBadGateway, "invalid OpenAI response")
-	}
-
-	var text string
-	if len(response.Choices) > 0 {
-		text = strings.TrimSpace(response.Choices[0].Message.Content)
-	}
+	text := strings.TrimSpace(resp.Output)
 	if text == "" {
 		return fiber.NewError(fiber.StatusBadGateway, "empty OpenAI response")
 	}
@@ -545,6 +544,12 @@ func (h *BlogHandler) AdminAIGenerate(c *fiber.Ctx) error {
 	generated.Slug = slugify(generated.Slug)
 
 	return c.JSON(generated)
+}
+
+// localUserID reads the authenticated user id set by the auth middleware.
+func localUserID(c *fiber.Ctx) string {
+	id, _ := c.Locals("user_id").(string)
+	return id
 }
 
 func feedToXML(feed interface{}) (string, error) {

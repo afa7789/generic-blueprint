@@ -70,7 +70,7 @@ async function handleLogin() {
 .auth-card {
   width: 100%;
   max-width: 400px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: 10px;
   padding: 32px;
   box-sizing: border-box;
@@ -95,27 +95,27 @@ form {
 
 label {
   font-size: 14px;
-  color: var(--text);
+  color: var(--color-text);
 }
 
 input {
   padding: 10px 14px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: 6px;
   font-size: 16px;
-  background: var(--bg);
-  color: var(--text-h);
+  background: var(--color-surface);
+  color: var(--color-text-heading);
 }
 
 input:focus {
   outline: none;
-  border-color: var(--accent);
+  border-color: var(--color-accent);
 }
 
 button {
   padding: 12px;
-  background: var(--accent);
-  color: white;
+  background: var(--color-accent);
+  color: var(--color-text-on-accent);
   border: none;
   border-radius: 6px;
   font-size: 16px;
@@ -132,22 +132,17 @@ button:disabled {
   cursor: not-allowed;
 }
 
-.error {
-  color: #ef4444;
-  font-size: 14px;
-}
-
 .links {
   display: flex;
   gap: 8px;
   justify-content: center;
   margin-top: 20px;
   font-size: 14px;
-  color: var(--text);
+  color: var(--color-text);
 }
 
 .links a {
-  color: var(--accent);
+  color: var(--color-accent);
   text-decoration: none;
 }
 

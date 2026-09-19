@@ -40,10 +40,11 @@ jobs:
           set -euo pipefail
           mkdir -p "$RELEASE_DIR/bin"
           go mod download
-          for binary in blueprint-api blueprint-health; do
+          for binary in blueprint-api blueprint-health blueprint-worker; do
             case "$binary" in
-              blueprint-api)    package=./cmd/server ;;
-              blueprint-health) package=./cmd/health ;;
+              blueprint-api)     package=./cmd/server ;;
+              blueprint-health)  package=./cmd/health ;;
+              blueprint-worker)  package=./cmd/worker ;;
             esac
             CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
               go build -trimpath -ldflags="-s -w" \
@@ -82,8 +83,10 @@ jobs:
           RELEASE_ID="${{ github.event.workflow_run.head_sha }}"
           rsync -az --delete -e "$SSH" \
             release/ "$VPS_USER@$VPS_HOST:/opt/blueprint/releases/incoming/$RELEASE_ID/"
-          rsync -az -e "$SSH" scripts/deploy-native.sh \
-            "$VPS_USER@$VPS_HOST:/opt/blueprint/scripts/deploy-native.sh"
+          # deploy-native.sh sources lib-release.sh: both must land together.
+          rsync -az -e "$SSH" scripts/deploy-native.sh scripts/lib-release.sh \
+            scripts/rollback.sh \
+            "$VPS_USER@$VPS_HOST:/opt/blueprint/scripts/"
 
       - name: Activate release
         env:
@@ -92,4 +95,4 @@ jobs:
         run: |
           ssh -i ~/.ssh/blueprint_deploy -o IdentitiesOnly=yes \
             "$VPS_USER@$VPS_HOST" \
-            'chmod +x /opt/blueprint/scripts/deploy-native.sh && /opt/blueprint/scripts/deploy-native.sh ${{ github.event.workflow_run.head_sha }}'
+            'chmod +x /opt/blueprint/scripts/deploy-native.sh /opt/blueprint/scripts/rollback.sh && /opt/blueprint/scripts/deploy-native.sh ${{ github.event.workflow_run.head_sha }}'

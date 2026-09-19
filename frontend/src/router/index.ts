@@ -5,6 +5,20 @@ import Register from '../views/Register.vue'
 import ForgotPassword from '../views/ForgotPassword.vue'
 import { useAuthStore } from '../stores/auth'
 import { fetchFeatureFlags, isFeatureEnabled } from '../services/featureFlags'
+import { entitlements, hasEntitlement } from '../services/entitlements'
+import { rolesFor } from '../services/access'
+import { evaluateRouteAccess } from '../services/routeGuard'
+
+declare module 'vue-router' {
+  interface RouteMeta {
+    /**
+     * Rota pública fora do shell autenticado: a credencial é o token da URL,
+     * não a sessão. O guard não resolve sessão nem feature flags antes de
+     * liberá-la.
+     */
+    public?: boolean
+  }
+}
 
 const routes = [
   {
@@ -15,6 +29,7 @@ const routes = [
   {
     path: '/store',
     component: () => import('../views/Store/StoreLayout.vue'),
+    meta: { featureFlag: 'store_enabled' },
     children: [
       { path: '', name: 'StoreIndex', component: () => import('../views/Store/StoreIndex.vue') },
       { path: 'cart', name: 'Cart', component: () => import('../views/Store/Cart.vue') },
@@ -27,11 +42,13 @@ const routes = [
     path: '/blog',
     name: 'BlogIndex',
     component: () => import('../views/Blog/BlogIndex.vue'),
+    meta: { featureFlag: 'blog_enabled' },
   },
   {
     path: '/blog/:slug',
     name: 'BlogPost',
     component: () => import('../views/Blog/BlogPost.vue'),
+    meta: { featureFlag: 'blog_enabled' },
   },
   {
     path: '/legal/:slug',
@@ -39,14 +56,31 @@ const routes = [
     component: () => import('../views/LegalPage.vue'),
   },
   {
+    // Vitrine das primitivas acessíveis (FEAT-085): superfície estável para
+    // teclado, leitor de tela e e2e.
+    path: '/a11y',
+    name: 'A11yShowcase',
+    component: () => import('../views/A11yShowcase.vue'),
+  },
+  {
+    // Viewer público token-gated: a única credencial é o token da URL, então a
+    // rota fica fora do shell autenticado e o guard não busca sessão nem flags.
+    path: '/viewer/:token',
+    name: 'ViewerPortal',
+    component: () => import('../views/public/ViewerPortal.vue'),
+    meta: { public: true },
+  },
+  {
     path: '/linktree',
     name: 'Linktree',
-    component: () => import('../views/Linktree.vue')
+    component: () => import('../views/Linktree.vue'),
+    meta: { featureFlag: 'linktree_enabled' },
   },
   {
     path: '/brand-kit',
     name: 'BrandKit',
     component: () => import('../views/BrandKit.vue'),
+    meta: { featureFlag: 'brand_kit_enabled' },
   },
   {
     path: '/login',
@@ -115,30 +149,34 @@ const router = createRouter({
   routes
 })
 
-router.beforeEach(async (to) => {
-  await fetchFeatureFlags()
+let sessionResolved: Promise<void> | null = null
 
-  if (to.path.startsWith('/store') && !isFeatureEnabled('store_enabled')) return { path: '/' }
-  if (to.path.startsWith('/blog') && !isFeatureEnabled('blog_enabled')) return { path: '/' }
-  if (to.path === '/linktree' && !isFeatureEnabled('linktree_enabled')) return { path: '/' }
-  if (to.path === '/brand-kit' && !isFeatureEnabled('brand_kit_enabled')) return { path: '/' }
+/** Aguarda a sessão pronta (cookie HttpOnly) antes de avaliar auth/papel. */
+function ensureSession(): Promise<void> {
+  const auth = useAuthStore()
+  if (auth.isAuthenticated) return Promise.resolve()
+  if (!sessionResolved) {
+    sessionResolved = auth.fetchMe()
+  }
+  return sessionResolved
+}
+
+router.beforeEach(async (to) => {
+  // Rotas públicas (viewer token-gated) não dependem de sessão nem de flags:
+  // o token na URL é a credencial, e o shell autenticado não é montado.
+  if (to.meta.public) return
 
   const auth = useAuthStore()
-  if (to.meta.requiresAuth) {
-    if (!auth.isAuthenticated) {
-      return { name: 'Login' }
-    }
-  }
-  if (to.meta.requiresRole === 'admin') {
-    if (!auth.isAdmin) {
-      return { name: 'Landing' }
-    }
-  }
-  if (to.meta.requiresRole === 'operator') {
-    if (!auth.isOperator) {
-      return { name: 'Landing' }
-    }
-  }
+  await Promise.all([ensureSession(), fetchFeatureFlags()])
+
+  const decision = evaluateRouteAccess(to.meta, {
+    isAuthenticated: auth.isAuthenticated,
+    roles: rolesFor(auth.user),
+    isFeatureEnabled,
+    entitled: hasEntitlement(entitlements),
+  })
+
+  return decision === true ? undefined : decision
 })
 
 export default router

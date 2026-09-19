@@ -3,5 +3,8 @@ datasources:
   - name: Prometheus
     type: prometheus
     access: proxy
-    url: http://prometheus:9090
+    # Prometheus runs with --web.route-prefix=/prometheus/ (see
+    # docker-compose.yml), so its API lives under that prefix: without it every
+    # panel query answers 404 and the provisioned dashboards load dead.
+    url: http://prometheus:9090/prometheus
     isDefault: true

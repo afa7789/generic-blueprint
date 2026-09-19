@@ -2,6 +2,8 @@
 import { ref, onMounted } from 'vue'
 import { api } from '../../services/api'
 import HelperBox from '../../components/admin/HelperBox.vue'
+import EmptyState from '../../components/common/EmptyState.vue'
+import { formatDate } from '../../utils/format'
 
 interface LegalPage {
   id: string
@@ -117,14 +119,14 @@ onMounted(load)
           <td><code>/legal/{{ page.slug }}</code></td>
           <td>{{ page.title }}</td>
           <td>{{ page.is_active ? 'Yes' : 'No' }}</td>
-          <td>{{ new Date(page.updated_at).toLocaleDateString() }}</td>
+          <td>{{ formatDate(page.updated_at) }}</td>
           <td class="actions-cell">
             <button @click="startEdit(page)">Edit</button>
             <button class="btn-danger" @click="deletePage(page.id)">Delete</button>
           </td>
         </tr>
         <tr v-if="pages.length === 0">
-          <td colspan="5" class="empty">No legal pages yet.</td>
+          <td colspan="5"><EmptyState title="No legal pages yet." icon="fa-file-lines" /></td>
         </tr>
       </tbody>
     </table>
@@ -149,13 +151,13 @@ table {
 th, td {
   padding: 10px 12px;
   text-align: left;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--color-border);
   font-size: 14px;
 }
 
 th {
   font-weight: 500;
-  color: var(--text);
+  color: var(--color-text);
   font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -164,7 +166,7 @@ th {
 code {
   font-size: 13px;
   padding: 2px 6px;
-  background: var(--code-bg);
+  background: var(--color-surface-sunken);
   border-radius: 4px;
 }
 
@@ -174,15 +176,15 @@ code {
 }
 
 .form-card {
-  background: var(--code-bg);
-  border: 1px solid var(--border);
+  background: var(--color-surface-sunken);
+  border: 1px solid var(--color-border);
   border-radius: 8px;
   padding: 24px;
 }
 
 .form-card h3 {
   margin: 0 0 16px;
-  color: var(--text-h);
+  color: var(--color-text-heading);
 }
 
 .field {
@@ -194,23 +196,23 @@ code {
   font-size: 13px;
   font-weight: 500;
   margin-bottom: 4px;
-  color: var(--text);
+  color: var(--color-text);
 }
 
 .field input, .field textarea {
   width: 100%;
   padding: 10px 12px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: 6px;
-  background: var(--bg);
-  color: var(--text-h);
+  background: var(--color-surface);
+  color: var(--color-text-heading);
   font-size: 14px;
   font-family: inherit;
   box-sizing: border-box;
 }
 
 .field textarea {
-  font-family: var(--mono);
+  font-family: var(--font-mono);
   font-size: 13px;
   resize: vertical;
 }
@@ -229,32 +231,12 @@ code {
 
 button {
   padding: 8px 16px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: 6px;
-  background: var(--bg);
-  color: var(--text-h);
+  background: var(--color-surface);
+  color: var(--color-text-heading);
   cursor: pointer;
   font-size: 13px;
 }
 
-.btn-primary {
-  background: var(--accent);
-  color: white;
-  border-color: var(--accent);
-}
-
-.btn-secondary {
-  background: var(--bg);
-}
-
-.btn-danger {
-  color: #ef4444;
-  border-color: #ef4444;
-}
-
-.empty {
-  text-align: center;
-  color: var(--text);
-  padding: 32px;
-}
 </style>

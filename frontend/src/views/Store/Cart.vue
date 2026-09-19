@@ -2,9 +2,14 @@
   <div class="cart-page">
     <h1>Cart</h1>
 
-    <div v-if="cart.items.length === 0" class="empty-cart">
-      Your cart is empty. <router-link to="/store">Continue shopping</router-link>
-    </div>
+    <EmptyState
+      v-if="cart.items.length === 0"
+      title="Your cart is empty."
+      description="Add products from the store to see them here."
+      icon="fa-cart-shopping"
+    >
+      <router-link to="/store">Continue shopping</router-link>
+    </EmptyState>
 
     <div v-else class="cart-layout">
       <div class="cart-items">
@@ -79,6 +84,7 @@ import { ref } from 'vue'
 import { useCartStore } from '../../stores/cart'
 import { useAuthStore } from '../../stores/auth'
 import { api } from '../../services/api'
+import EmptyState from '../../components/common/EmptyState.vue'
 import { formatCurrency } from '../../utils/currency'
 
 const cart = useCartStore()
@@ -117,16 +123,6 @@ async function applyCoupon() {
   margin: 0 auto;
 }
 
-.empty-cart {
-  padding: 40px;
-  text-align: center;
-  color: var(--text);
-}
-
-.empty-cart a {
-  color: var(--accent);
-}
-
 .cart-layout {
   display: grid;
   grid-template-columns: 1fr 320px;
@@ -148,7 +144,7 @@ async function applyCoupon() {
   align-items: center;
   gap: 16px;
   padding: 16px 0;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .item-image {
@@ -156,13 +152,13 @@ async function applyCoupon() {
   height: 64px;
   object-fit: cover;
   border-radius: 6px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
 }
 
 .item-image-placeholder {
   width: 64px;
   height: 64px;
-  background: var(--code-bg);
+  background: var(--color-surface-sunken);
   border-radius: 6px;
   flex-shrink: 0;
 }
@@ -174,13 +170,13 @@ async function applyCoupon() {
 .item-name {
   margin: 0;
   font-weight: 500;
-  color: var(--text-h);
+  color: var(--color-text-heading);
 }
 
 .item-unit-price {
   margin: 4px 0 0;
   font-size: 13px;
-  color: var(--text);
+  color: var(--color-text);
 }
 
 .item-qty {
@@ -192,11 +188,11 @@ async function applyCoupon() {
 .qty-btn {
   width: 28px;
   height: 28px;
-  border: 1px solid var(--border);
-  background: var(--bg);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
   border-radius: 4px;
   cursor: pointer;
-  color: var(--text-h);
+  color: var(--color-text-heading);
   font-size: 16px;
   display: flex;
   align-items: center;
@@ -204,13 +200,13 @@ async function applyCoupon() {
 }
 
 .qty-btn:hover {
-  background: var(--code-bg);
+  background: var(--color-surface-sunken);
 }
 
 .item-total {
   margin: 0;
   font-weight: 600;
-  color: var(--text-h);
+  color: var(--color-text-heading);
   min-width: 60px;
   text-align: right;
 }
@@ -218,7 +214,7 @@ async function applyCoupon() {
 .remove-btn {
   background: none;
   border: none;
-  color: #ef4444;
+  color: var(--color-danger);
   cursor: pointer;
   font-size: 13px;
   padding: 4px 8px;
@@ -226,11 +222,11 @@ async function applyCoupon() {
 }
 
 .remove-btn:hover {
-  background: rgba(239, 68, 68, 0.1);
+  background: var(--color-danger-bg);
 }
 
 .cart-summary {
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: 8px;
   padding: 20px;
 }
@@ -242,7 +238,7 @@ async function applyCoupon() {
 .coupon-section h3 {
   margin: 0 0 12px;
   font-size: 16px;
-  color: var(--text-h);
+  color: var(--color-text-heading);
 }
 
 .coupon-row {
@@ -253,32 +249,32 @@ async function applyCoupon() {
 .input {
   flex: 1;
   padding: 8px 12px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: 6px;
-  background: var(--bg);
-  color: var(--text-h);
+  background: var(--color-surface);
+  color: var(--color-text-heading);
   font-size: 14px;
 }
 
 .input:focus {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--color-accent);
   outline-offset: -1px;
 }
 
 .coupon-error {
-  color: #ef4444;
+  color: var(--color-danger);
   font-size: 13px;
   margin: 8px 0 0;
 }
 
 .coupon-success {
-  color: #22c55e;
+  color: var(--color-success);
   font-size: 13px;
   margin: 8px 0 0;
 }
 
 .summary-lines {
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--color-border);
   padding-top: 16px;
   margin-bottom: 20px;
 }
@@ -287,54 +283,21 @@ async function applyCoupon() {
   display: flex;
   justify-content: space-between;
   margin-bottom: 8px;
-  color: var(--text);
+  color: var(--color-text);
   font-size: 14px;
 }
 
 .summary-line.discount {
-  color: #22c55e;
+  color: var(--color-success);
 }
 
 .summary-line.total {
   font-weight: 700;
   font-size: 16px;
-  color: var(--text-h);
-  border-top: 1px solid var(--border);
+  color: var(--color-text-heading);
+  border-top: 1px solid var(--color-border);
   padding-top: 8px;
   margin-top: 8px;
-}
-
-.btn {
-  padding: 10px 20px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  cursor: pointer;
-  font-size: 14px;
-  background: var(--bg);
-  color: var(--text);
-  transition: box-shadow 0.2s;
-  text-decoration: none;
-  display: inline-block;
-  text-align: center;
-}
-
-.btn:hover:not(:disabled) {
-  box-shadow: var(--shadow);
-}
-
-.btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.btn-primary {
-  background: var(--accent);
-  color: white;
-  border-color: var(--accent);
-}
-
-.btn-ghost {
-  background: transparent;
 }
 
 .checkout-btn {

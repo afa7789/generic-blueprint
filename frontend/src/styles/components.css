@@ -1,0 +1,209 @@
+/*
+ * Layer 3: shared component classes.
+ * Contract and registry: ./DESIGN.md §5/§6.
+ *
+ * Views (`src/views/**`) compose these classes and must not redefine them;
+ * a page-local layout exception keeps only the exceptional property in the
+ * view's scoped block (`align-self`, `flex`, `width`, …).
+ *
+ * Values come from the semantic layer only: no hex literal, no retired token.
+ */
+
+/* ---- buttons ----------------------------------------------------------- */
+/*
+ * `.btn-*` variants are self-sufficient: `class="btn btn-primary"` and
+ * `class="btn-primary"` both render a full button.
+ */
+.btn,
+.btn-sm,
+.btn-primary,
+.btn-secondary,
+.btn-danger,
+.btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-family: inherit;
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  line-height: var(--line-height-snug);
+  text-align: center;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: box-shadow 0.2s ease;
+}
+
+.btn-sm {
+  padding: var(--space-1) var(--space-3);
+  font-size: var(--font-size-xs);
+}
+
+.btn-primary {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-text-on-accent);
+}
+
+.btn-secondary {
+  background: var(--color-surface);
+  color: var(--color-text-heading);
+}
+
+.btn-danger {
+  border-color: var(--color-danger);
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+}
+
+.btn-ghost {
+  background: transparent;
+}
+
+.btn:focus-visible,
+.btn-sm:focus-visible,
+.btn-primary:focus-visible,
+.btn-secondary:focus-visible,
+.btn-danger:focus-visible,
+.btn-ghost:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-ring-offset);
+}
+
+.btn:hover:not(:disabled),
+.btn-sm:hover:not(:disabled),
+.btn-primary:hover:not(:disabled),
+.btn-secondary:hover:not(:disabled),
+.btn-ghost:hover:not(:disabled) {
+  box-shadow: var(--shadow-md);
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: var(--color-danger);
+  color: var(--color-text-on-accent);
+}
+
+.btn:disabled,
+.btn-sm:disabled,
+.btn-primary:disabled,
+.btn-secondary:disabled,
+.btn-danger:disabled,
+.btn-ghost:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* ---- modal ------------------------------------------------------------- */
+/*
+ * Overlay scrolls with the panel so a tall dialog survives zoom 200%; the panel
+ * is fluid up to `max-width` instead of a fixed pixel width.
+ */
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  /* 200: above the fixed layout chrome (sidebar toggles at 99/100). */
+  z-index: 200;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: var(--space-8) var(--space-4);
+  background: var(--color-scrim);
+  overflow-y: auto;
+}
+
+.modal {
+  /* `margin-block: auto` centers a short dialog and top-aligns a tall one
+   * (auto margins absorb free space, so the overlay still scrolls). */
+  margin-block: auto;
+  width: 100%;
+  max-width: 480px;
+  padding: var(--space-6);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface);
+}
+
+.modal h2,
+.modal h3 {
+  margin: 0 0 var(--space-4);
+  font-size: var(--font-size-xl);
+  line-height: var(--line-height-tight);
+  color: var(--color-text-heading);
+}
+
+/*
+ * `:not(.checkbox-label)` keeps a checkbox row horizontal without the
+ * `!important` that the per-view copies of this rule used to need.
+ */
+.modal label:not(.checkbox-label) {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text);
+}
+
+/* Checkboxes/radios are never text controls. */
+.modal input:not([type='checkbox']):not([type='radio']),
+.modal select,
+.modal textarea {
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-text-heading);
+  font-family: inherit;
+  font-size: var(--font-size-sm);
+}
+
+/* Footer row of a modal: separated by a top border, actions aligned right. */
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  margin-top: var(--space-6);
+  padding-top: var(--space-5);
+  border-top: 1px solid var(--color-border);
+}
+
+/* ---- form -------------------------------------------------------------- */
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+}
+
+.form-group label {
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-medium);
+  color: var(--color-text);
+}
+
+.checkbox-label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+  color: var(--color-text);
+  cursor: pointer;
+}
+
+/* ---- error ------------------------------------------------------------- */
+.error {
+  margin-bottom: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--color-danger);
+  border-radius: var(--radius-md);
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+  font-size: var(--font-size-sm);
+}

@@ -15,8 +15,8 @@ info()    { echo -e "${CYAN}[backup]${NC} $*"; }
 success() { echo -e "${GREEN}[backup]${NC} $*"; }
 die()     { echo -e "${RED}[backup]${NC} $*" >&2; exit 1; }
 
-ENV_FILE="/opt/blueprint/.env.production"
-BACKUP_DIR="/opt/blueprint/backups"
+ENV_FILE="${BLUEPRINT_ENV_FILE:-/opt/blueprint/.env.production}"
+BACKUP_DIR="${BLUEPRINT_BACKUP_DIR:-/opt/blueprint/backups}"
 
 # ---------------------------------------------------------------------------
 # Load env
@@ -56,8 +56,22 @@ TIMESTAMP="$(date +%Y%m%d_%H%M%S)"
 BACKUP_FILE="$BACKUP_DIR/blueprint_${TIMESTAMP}.dump.gz"
 
 info "Dumping database $DB_NAME to $BACKUP_FILE..."
-pg_dump -Fc -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" "$DB_NAME" | gzip > "$BACKUP_FILE"
+if ! pg_dump -Fc -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" "$DB_NAME" | gzip > "$BACKUP_FILE"; then
+    # A truncated dump left in the backup dir would be picked up as a valid
+    # "latest backup" by the retention pass and by health.sh.
+    rm -f "$BACKUP_FILE"
+    die "pg_dump failed; removed partial backup"
+fi
 success "Dump complete: $BACKUP_FILE ($(du -sh "$BACKUP_FILE" | cut -f1))"
+
+# The archive must be readable before it counts as a backup: retention and
+# health.sh both treat the newest blueprint_*.dump.gz as restorable, so a
+# truncated one is worse than none.
+if ! gzip -t "$BACKUP_FILE"; then
+    rm -f "$BACKUP_FILE"
+    die "Backup archive failed the integrity check; removed $BACKUP_FILE"
+fi
+success "Integrity check passed: $(basename "$BACKUP_FILE")"
 
 # ---------------------------------------------------------------------------
 # Retention policy

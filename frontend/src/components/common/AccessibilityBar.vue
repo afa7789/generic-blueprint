@@ -54,33 +54,33 @@ const { themeMode, fontSizeOffset, highContrast, setTheme, adjustFontSize, reset
   width: 40px;
   height: 40px;
   border-radius: 20px;
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text);
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 16px;
-  box-shadow: var(--shadow, 0 2px 8px rgba(0,0,0,0.15));
+  box-shadow: var(--shadow-md);
   transition: color 0.2s, border-color 0.2s;
 }
 
 .a11y-toggle:hover {
-  color: var(--text-h);
-  border-color: var(--accent);
+  color: var(--color-text-heading);
+  border-color: var(--color-accent);
 }
 
 .a11y-panel {
-  background: var(--bg);
-  border: 1px solid var(--border);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
   border-radius: 10px;
   padding: 12px;
   display: flex;
   flex-direction: column;
   gap: 12px;
   min-width: 160px;
-  box-shadow: var(--shadow, 0 4px 16px rgba(0,0,0,0.15));
+  box-shadow: var(--shadow-md);
   backdrop-filter: blur(8px);
   order: -1;
 }
@@ -95,7 +95,7 @@ const { themeMode, fontSizeOffset, highContrast, setTheme, adjustFontSize, reset
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.5px;
-  color: var(--text);
+  color: var(--color-text);
   opacity: 0.7;
 }
 
@@ -108,10 +108,10 @@ const { themeMode, fontSizeOffset, highContrast, setTheme, adjustFontSize, reset
 .a11y-section > button {
   flex: 1;
   padding: 5px 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: 6px;
   background: transparent;
-  color: var(--text);
+  color: var(--color-text);
   cursor: pointer;
   font-size: 13px;
   transition: background 0.15s, color 0.15s, border-color 0.15s;
@@ -120,19 +120,19 @@ const { themeMode, fontSizeOffset, highContrast, setTheme, adjustFontSize, reset
 
 .a11y-buttons button:hover,
 .a11y-section > button:hover {
-  color: var(--text-h);
-  border-color: var(--accent);
+  color: var(--color-text-heading);
+  border-color: var(--color-accent);
 }
 
 .a11y-buttons button.active,
 .a11y-section > button.active {
-  background: var(--accent-bg);
-  border-color: var(--accent-border);
-  color: var(--accent);
+  background: var(--color-accent-bg);
+  border-color: var(--color-accent-border);
+  color: var(--color-accent);
 }
 
 .size-indicator {
-  font-family: var(--mono, monospace);
+  font-family: var(--font-mono);
   font-size: 12px !important;
   min-width: 36px;
 }

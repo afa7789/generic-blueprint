@@ -10,11 +10,24 @@ scripts/.deploy.env
 backend/uploads/
 backend/tmp/
 build/
+# `go build ./cmd/<dir>` without -o drops the binary beside its source; the
+# canonical build is `make build` -> build/blueprint-<name> (already ignored).
+# One line per backend/cmd/<dir> — add one when a new cmd dir lands. Listing the
+# binaries (not the dirs) keeps dashboard.html and *.go inside them tracked.
+backend/cmd/etl/etl
+backend/cmd/health/health
+backend/cmd/seed/seed
+backend/cmd/server/server
+backend/cmd/telegram-emulator/telegram-emulator
+backend/cmd/worker/worker
 
 # Node
 node_modules/
 frontend/node_modules/
 frontend/dist/
+frontend/coverage/
+# Playwright artefacts, wherever a run is launched from
+frontend/test-results/
 frontend/.env.local
 
 # IDE
@@ -28,4 +41,8 @@ frontend/.env.local
 # E2E
 e2e/test-results/
 e2e/playwright-report/
+
+# multi-agent-loop runtime state
+.claude/LOOP_ACTIVE
+.claude/WATCHDOG.md
 

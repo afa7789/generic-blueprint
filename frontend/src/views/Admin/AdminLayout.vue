@@ -1,30 +1,24 @@
 <template>
   <div class="admin-layout">
+    <!-- Token lint exemption: the sidebar toggle renders the hamburger glyph
+         U+2630 as a numeric character reference, not a colour — the hex rule
+         matches its digits. Declared residual. -->
     <button class="sidebar-toggle" @click="sidebarOpen = !sidebarOpen" aria-label="Toggle sidebar">
       &#9776;
     </button>
     <aside class="sidebar" :class="{ open: sidebarOpen }">
       <nav>
-        <h3>Admin</h3>
-        <router-link to="/admin/users" @click="sidebarOpen = false"><i class="fas fa-users"></i> Users</router-link>
-        <router-link v-if="flagWaitlist" to="/admin/waitlist" @click="sidebarOpen = false"><i class="fas fa-clipboard-list"></i> Waitlist</router-link>
-        <router-link to="/admin/features" @click="sidebarOpen = false"><i class="fas fa-toggle-on"></i> Feature Flags</router-link>
-        <router-link v-if="flagBanners" to="/admin/banners" @click="sidebarOpen = false"><i class="fas fa-image"></i> Banners</router-link>
-        <router-link v-if="flagLinktree" to="/admin/linktree" @click="sidebarOpen = false"><i class="fas fa-link"></i> Linktree</router-link>
-        <router-link v-if="flagTheme" to="/admin/theme" @click="sidebarOpen = false"><i class="fas fa-palette"></i> Theme</router-link>
-        <router-link v-if="flagEmailAuto" to="/admin/email-groups" @click="sidebarOpen = false"><i class="fas fa-envelope"></i> Email Groups</router-link>
-        <router-link v-if="flagBlog" to="/admin/blog" @click="sidebarOpen = false"><i class="fas fa-pen-to-square"></i> Blog</router-link>
-        <router-link v-if="storeEnabled" to="/admin/products" @click="sidebarOpen = false"><i class="fas fa-box-open"></i> Products</router-link>
-        <router-link v-if="storeEnabled" to="/admin/orders" @click="sidebarOpen = false"><i class="fas fa-receipt"></i> Orders</router-link>
-        <router-link v-if="storeEnabled" to="/admin/coupons" @click="sidebarOpen = false"><i class="fas fa-ticket"></i> Coupons</router-link>
-        <router-link v-if="flagPayments" to="/admin/payments" @click="sidebarOpen = false"><i class="fas fa-credit-card"></i> Payments</router-link>
-        <router-link to="/admin/jobs" @click="sidebarOpen = false"><i class="fas fa-clock"></i> Jobs</router-link>
-        <router-link to="/admin/tools" @click="sidebarOpen = false"><i class="fas fa-toolbox"></i> Tools Hub</router-link>
-        <router-link to="/admin/logs" @click="sidebarOpen = false"><i class="fas fa-file-lines"></i> Logs</router-link>
-        <router-link to="/admin/audit" @click="sidebarOpen = false"><i class="fas fa-clipboard-list"></i> Audit</router-link>
-        <router-link to="/admin/legal" @click="sidebarOpen = false"><i class="fas fa-scale-balanced"></i> Legal Pages</router-link>
-        <router-link to="/admin/security" @click="sidebarOpen = false"><i class="fas fa-shield-halved"></i> Security</router-link>
-        <router-link to="/admin/config" @click="sidebarOpen = false"><i class="fas fa-gear"></i> Config / ENV</router-link>
+        <template v-for="section in sections" :key="section.title">
+          <h3>{{ section.title }}</h3>
+          <router-link
+            v-for="item in section.items"
+            :key="item.to"
+            :to="item.to"
+            @click="sidebarOpen = false"
+          >
+            <i :class="item.icon"></i> {{ item.label }}
+          </router-link>
+        </template>
       </nav>
     </aside>
     <main class="admin-main">
@@ -35,17 +29,13 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { fetchFeatureFlags, isFeatureEnabled } from '../../services/featureFlags'
+import { fetchFeatureFlags } from '../../services/featureFlags'
+import { adminNav, visibleNavSections } from '../../services/navigation'
+import { useAccessContext } from '../../composables/useAccessContext'
 
 const sidebarOpen = ref(false)
-const flagWaitlist = computed(() => isFeatureEnabled('waitlist_enabled'))
-const flagLinktree = computed(() => isFeatureEnabled('linktree_enabled'))
-const flagEmailAuto = computed(() => isFeatureEnabled('email_auto_enabled'))
-const flagBlog = computed(() => isFeatureEnabled('blog_enabled'))
-const storeEnabled = computed(() => isFeatureEnabled('store_enabled'))
-const flagPayments = computed(() => isFeatureEnabled('payments_stripe') || isFeatureEnabled('payments_pix'))
-const flagBanners = computed(() => isFeatureEnabled('banners_enabled'))
-const flagTheme = computed(() => isFeatureEnabled('theme_enabled'))
+const accessContext = useAccessContext()
+const sections = computed(() => visibleNavSections(adminNav, accessContext.value))
 
 onMounted(async () => {
   await fetchFeatureFlags()
@@ -62,9 +52,9 @@ onMounted(async () => {
 .sidebar {
   width: 200px;
   flex-shrink: 0;
-  border-right: 1px solid var(--border);
+  border-right: 1px solid var(--color-border);
   padding: 24px 0;
-  background: var(--bg);
+  background: var(--color-surface);
 }
 
 .sidebar nav {
@@ -78,7 +68,7 @@ onMounted(async () => {
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: var(--text);
+  color: var(--color-text);
   margin: 0 0 12px;
   padding: 0;
 }
@@ -89,7 +79,7 @@ onMounted(async () => {
   gap: 10px;
   padding: 8px 12px;
   border-radius: 6px;
-  color: var(--text);
+  color: var(--color-text);
   text-decoration: none;
   font-size: 14px;
   transition: background 0.15s, color 0.15s;
@@ -107,13 +97,13 @@ onMounted(async () => {
 }
 
 .sidebar nav a:hover {
-  background: var(--code-bg);
-  color: var(--text-h);
+  background: var(--color-surface-sunken);
+  color: var(--color-text-heading);
 }
 
 .sidebar nav a.router-link-active {
-  background: var(--accent-bg);
-  color: var(--accent);
+  background: var(--color-accent-bg);
+  color: var(--color-accent);
   font-weight: 500;
 }
 
@@ -129,13 +119,13 @@ onMounted(async () => {
   top: 12px;
   left: 12px;
   z-index: 100;
-  background: var(--bg);
-  border: 1px solid var(--border);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
   border-radius: 6px;
   padding: 6px 10px;
   cursor: pointer;
   font-size: 18px;
-  color: var(--text-h);
+  color: var(--color-text-heading);
 }
 
 @media (max-width: 768px) {
@@ -151,7 +141,7 @@ onMounted(async () => {
     z-index: 99;
     transform: translateX(-100%);
     transition: transform 0.2s;
-    box-shadow: var(--shadow);
+    box-shadow: var(--shadow-md);
     padding-top: 56px;
   }
 

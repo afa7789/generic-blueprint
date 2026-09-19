@@ -24,6 +24,7 @@ ssh "$VPS" "mkdir -p /tmp/blueprint-setup/systemd"
 scp "${SCRIPT_DIR}/setup-vps.sh" "$VPS:/tmp/blueprint-setup/setup-vps.sh"
 scp "${SCRIPT_DIR}/systemd/blueprint-api.service" \
     "${SCRIPT_DIR}/systemd/blueprint-health.service" \
+    "${SCRIPT_DIR}/systemd/blueprint-worker.service" \
     "$VPS:/tmp/blueprint-setup/systemd/"
 
 info "Running setup on $VPS (this may take several minutes)..."

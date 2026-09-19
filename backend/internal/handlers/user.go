@@ -17,11 +17,20 @@ import (
 type UserHandler struct {
 	users    domain.UserRepository
 	profiles domain.UserProfileRepository
-	cfg      *config.Config
+	settings domain.SecuritySettingRepository
+	// store is the live configuration: the Stripe-key gate reads a fresh
+	// Snapshot() per request so a panel edit applies without a restart.
+	store *config.Store
 }
 
-func NewUserHandler(users domain.UserRepository, profiles domain.UserProfileRepository, cfg *config.Config) *UserHandler {
-	return &UserHandler{users: users, profiles: profiles, cfg: cfg}
+// errStripeNotConfigured is returned while the deployment has no Stripe secret
+// key; env_required tells the operator what to set.
+var errStripeNotConfigured = newHTTPError(fiber.StatusServiceUnavailable, "stripe not configured", fiber.Map{
+	"env_required": "STRIPE_KEY",
+})
+
+func NewUserHandler(users domain.UserRepository, profiles domain.UserProfileRepository, settings domain.SecuritySettingRepository, store *config.Store) *UserHandler {
+	return &UserHandler{users: users, profiles: profiles, settings: settings, store: store}
 }
 
 type profileResponse struct {
@@ -47,7 +56,7 @@ func (h *UserHandler) GetProfile(c *fiber.Ctx) error {
 	userID, _ := c.Locals("user_id").(string)
 	u, err := h.users.FindByID(c.Context(), userID)
 	if err != nil {
-		return c.Status(404).JSON(fiber.Map{"error": "user not found"})
+		return domain.ErrNotFound
 	}
 
 	resp := profileResponse{
@@ -87,19 +96,19 @@ func (h *UserHandler) UpdateProfile(c *fiber.Ctx) error {
 		Address   json.RawMessage `json:"address"`
 	}
 	if err := c.BodyParser(&body); err != nil {
-		return c.Status(400).JSON(fiber.Map{"error": "invalid body"})
+		return domain.ErrInvalidInput
 	}
 
 	u, err := h.users.FindByID(c.Context(), userID)
 	if err != nil {
-		return c.Status(404).JSON(fiber.Map{"error": "user not found"})
+		return domain.ErrNotFound
 	}
 
 	if body.Name != nil {
 		u.Name = body.Name
 	}
 	if err := h.users.Update(c.Context(), u); err != nil {
-		return c.Status(500).JSON(fiber.Map{"error": "failed to update user"})
+		return err
 	}
 
 	// Upsert profile
@@ -121,7 +130,7 @@ func (h *UserHandler) UpdateProfile(c *fiber.Ctx) error {
 		p.Address = body.Address
 	}
 	if err := h.profiles.Upsert(c.Context(), p); err != nil {
-		return c.Status(500).JSON(fiber.Map{"error": "failed to update profile"})
+		return err
 	}
 
 	resp := profileResponse{
@@ -153,29 +162,34 @@ func (h *UserHandler) ChangePassword(c *fiber.Ctx) error {
 		NewPassword     string `json:"new_password"`
 	}
 	if err := c.BodyParser(&body); err != nil {
-		return c.Status(400).JSON(fiber.Map{"error": "invalid body"})
+		return domain.ErrInvalidInput
 	}
 	if body.CurrentPassword == "" || body.NewPassword == "" {
-		return c.Status(400).JSON(fiber.Map{"error": "current_password and new_password are required"})
+		return fiber.NewError(fiber.StatusBadRequest, "current_password and new_password are required")
+	}
+	// Same policy and error mapping as Register/ResetPassword: a new password
+	// below password_min_length is rejected before any hash is written.
+	if err := CheckPasswordPolicy(c.Context(), h.settings, body.NewPassword); err != nil {
+		return fiber.NewError(fiber.StatusBadRequest, err.Error())
 	}
 
 	u, err := h.users.FindByID(c.Context(), userID)
 	if err != nil {
-		return c.Status(404).JSON(fiber.Map{"error": "user not found"})
+		return domain.ErrNotFound
 	}
 
 	if err := bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(body.CurrentPassword)); err != nil {
-		return c.Status(401).JSON(fiber.Map{"error": "current password is incorrect"})
+		return fiber.NewError(fiber.StatusUnauthorized, "current password is incorrect")
 	}
 
-	hash, err := bcrypt.GenerateFromPassword([]byte(body.NewPassword), bcrypt.DefaultCost)
+	hash, err := bcrypt.GenerateFromPassword([]byte(body.NewPassword), bcryptCost(h.store.Snapshot()))
 	if err != nil {
-		return c.Status(500).JSON(fiber.Map{"error": "failed to hash password"})
+		return err
 	}
 	u.PasswordHash = string(hash)
 
 	if err := h.users.Update(c.Context(), u); err != nil {
-		return c.Status(500).JSON(fiber.Map{"error": "failed to update password"})
+		return err
 	}
 
 	return c.JSON(fiber.Map{"success": true})
@@ -188,19 +202,19 @@ func (h *UserHandler) ChangePassword(c *fiber.Ctx) error {
 // @Security    BearerAuth
 // @Router      /user/saved-cards [post]
 func (h *UserHandler) CreateSetupIntent(c *fiber.Ctx) error {
-	if h.cfg.StripeKey == "" {
-		return c.Status(503).JSON(fiber.Map{"error": "stripe not configured", "env_required": "STRIPE_KEY"})
+	if h.store.Snapshot().StripeKey == "" {
+		return errStripeNotConfigured
 	}
 
 	userID, _ := c.Locals("user_id").(string)
 	u, err := h.users.FindByID(c.Context(), userID)
 	if err != nil {
-		return c.Status(404).JSON(fiber.Map{"error": "user not found"})
+		return domain.ErrNotFound
 	}
 
 	customerID, err := GetOrCreateStripeCustomer(c.Context(), h.users, u)
 	if err != nil {
-		return c.Status(500).JSON(fiber.Map{"error": "failed to provision stripe customer"})
+		return err
 	}
 
 	si, err := stripesetupintent.New(&stripe.SetupIntentParams{
@@ -208,7 +222,7 @@ func (h *UserHandler) CreateSetupIntent(c *fiber.Ctx) error {
 		PaymentMethodTypes: stripe.StringSlice([]string{"card"}),
 	})
 	if err != nil {
-		return c.Status(500).JSON(fiber.Map{"error": "failed to create setup intent"})
+		return err
 	}
 
 	return c.JSON(fiber.Map{"client_secret": si.ClientSecret})
@@ -221,14 +235,14 @@ func (h *UserHandler) CreateSetupIntent(c *fiber.Ctx) error {
 // @Security    BearerAuth
 // @Router      /user/saved-cards [get]
 func (h *UserHandler) ListSavedCards(c *fiber.Ctx) error {
-	if h.cfg.StripeKey == "" {
-		return c.Status(503).JSON(fiber.Map{"error": "stripe not configured", "env_required": "STRIPE_KEY"})
+	if h.store.Snapshot().StripeKey == "" {
+		return errStripeNotConfigured
 	}
 
 	userID, _ := c.Locals("user_id").(string)
 	u, err := h.users.FindByID(c.Context(), userID)
 	if err != nil {
-		return c.Status(404).JSON(fiber.Map{"error": "user not found"})
+		return domain.ErrNotFound
 	}
 
 	if u.StripeCustomerID == nil {
@@ -262,7 +276,7 @@ func (h *UserHandler) ListSavedCards(c *fiber.Ctx) error {
 		}
 	}
 	if err := iter.Err(); err != nil {
-		return c.Status(500).JSON(fiber.Map{"error": "failed to list cards"})
+		return err
 	}
 	if cards == nil {
 		cards = []cardInfo{}
@@ -277,18 +291,48 @@ func (h *UserHandler) ListSavedCards(c *fiber.Ctx) error {
 // @Security    BearerAuth
 // @Router      /user/saved-cards/{id} [delete]
 func (h *UserHandler) DeleteSavedCard(c *fiber.Ctx) error {
-	if h.cfg.StripeKey == "" {
-		return c.Status(503).JSON(fiber.Map{"error": "stripe not configured", "env_required": "STRIPE_KEY"})
+	if h.store.Snapshot().StripeKey == "" {
+		return errStripeNotConfigured
+	}
+
+	userID, _ := c.Locals("user_id").(string)
+	u, err := h.users.FindByID(c.Context(), userID)
+	if err != nil {
+		return domain.ErrNotFound
+	}
+	// A user with no Stripe customer owns no saved card, so every method id is
+	// as good as unknown to them. Loading the customer here (rather than
+	// creating one) keeps delete free of the side effect the list path also
+	// avoids.
+	if u.StripeCustomerID == nil {
+		return fiber.NewError(fiber.StatusNotFound, "not found")
 	}
 
 	pmID := c.Params("id")
-	_, err := stripepaymentmethod.Detach(pmID, nil)
+	// Stripe's Detach only requires the method to be attached to some customer
+	// on the account, so the path id alone would let any authenticated caller
+	// detach a stranger's card. Load the method and require its owner to be the
+	// caller's customer, masking a foreign method as absent exactly like
+	// middleware.CheckOwned masks a foreign resource.
+	pm, err := stripepaymentmethod.Get(pmID, nil)
+	if err != nil {
+		var stripeErr *stripe.Error
+		if errors.As(err, &stripeErr) && stripeErr.HTTPStatusCode == fiber.StatusNotFound {
+			return fiber.NewError(fiber.StatusNotFound, "not found")
+		}
+		return err
+	}
+	if pm.Customer == nil || pm.Customer.ID != *u.StripeCustomerID {
+		return fiber.NewError(fiber.StatusNotFound, "not found")
+	}
+
+	_, err = stripepaymentmethod.Detach(pmID, nil)
 	if err != nil {
 		var stripeErr *stripe.Error
 		if errors.As(err, &stripeErr) {
-			return c.Status(400).JSON(fiber.Map{"error": stripeErr.Msg})
+			return fiber.NewError(fiber.StatusBadRequest, stripeErr.Msg)
 		}
-		return c.Status(500).JSON(fiber.Map{"error": "failed to detach card"})
+		return err
 	}
 
 	return c.JSON(fiber.Map{"success": true})

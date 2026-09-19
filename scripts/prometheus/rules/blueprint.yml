@@ -1,0 +1,244 @@
+# Alert catalog (T-29 / FEAT-062).
+#
+# Three severity layers over the families the backend actually registers:
+#   critical — the service is broken or about to be
+#   warning  — the service is degraded, or a trend that precedes a break
+#   info     — a baseline deviation, no page
+#
+# Alertmanager inhibits the lower layers while a critical fires for the same
+# target (scripts/alertmanager/alertmanager.yml). Every `expr` below names a
+# metric that exists in this repository: `blueprint_*` families are registered
+# in backend/pkg/metrics/metrics.go and in the collector wiring in
+# backend/cmd/server/main.go; `probe_*` families are emitted by the blackbox
+# exporter configured in scripts/blackbox/blackbox.yml.
+
+groups:
+  # SLO expressions (FEAT-062). Recording rules exist so a dashboard reads one
+  # series per objective instead of recomputing the ratio per panel.
+  - name: blueprint-slo
+    interval: 30s
+    rules:
+      - record: blueprint:http_request_error_ratio:5m
+        expr: |
+          sum(rate(blueprint_http_requests_total{status=~"5.."}[5m]))
+            /
+          clamp_min(sum(rate(blueprint_http_requests_total[5m])), 1)
+
+      - record: blueprint:http_request_latency_p95:5m
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le) (rate(blueprint_http_request_duration_seconds_bucket[5m]))
+          )
+
+      - record: blueprint:http_slo_availability:5m
+        expr: |
+          1 - (
+            sum(rate(blueprint_http_requests_total{status=~"5.."}[5m]))
+              /
+            clamp_min(sum(rate(blueprint_http_requests_total[5m])), 1)
+          )
+
+  - name: blueprint-critical
+    rules:
+      # No samples at all for five minutes: the API is not being scraped, so
+      # nothing else in this file can fire. `absent()` reads the family the API
+      # always exposes.
+      - alert: BlueprintApiDown
+        expr: absent(blueprint_http_requests_total)
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Blueprint API is not exposing metrics"
+          description: "No blueprint_http_requests_total sample for 5m: the API is down or unreachable from Prometheus."
+
+      # The 5xx share of all requests crossed 5% for ten minutes.
+      - alert: BlueprintHttpErrorRatioHigh
+        expr: |
+          sum(rate(blueprint_http_requests_total{status=~"5.."}[5m]))
+            /
+          clamp_min(sum(rate(blueprint_http_requests_total[5m])), 1) > 0.05
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Blueprint API error ratio above 5%"
+          description: "5xx share is {{ $value | humanizePercentage }} of requests over the last 5m."
+
+      - alert: BlueprintHttpLatencyP95High
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le) (rate(blueprint_http_request_duration_seconds_bucket[10m]))
+          ) > 1.5
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Blueprint API p95 latency above 1.5s"
+          description: "p95 is {{ $value }}s over the last 10m."
+
+      - alert: BlueprintMatviewRefreshFailed
+        expr: rate(blueprint_matview_refresh_total{status="failed"}[15m]) > 0
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Materialized view refresh is failing ({{ $labels.view }})"
+          description: "{{ $labels.view }} failed to refresh; reporting views serve a stale snapshot."
+
+      # FEAT-064: the external probe is what tells us the service is reachable
+      # from the internet, which the in-process health check cannot.
+      - alert: BlueprintExternalProbeDown
+        expr: probe_success == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "External probe of {{ $labels.instance }} is failing"
+          description: "blackbox probe_success is 0 for {{ $labels.instance }} (module {{ $labels.module }})."
+
+      # FEAT-064: certificate under two days. The seven-day warning layer below
+      # reports the same condition earlier; Alertmanager suppresses it while
+      # this one fires.
+      - alert: BlueprintTlsCertificateExpiringCritical
+        expr: (probe_ssl_earliest_cert_expiry - time()) / 86400 < 2
+        for: 1h
+        labels:
+          severity: critical
+        annotations:
+          summary: "TLS certificate for {{ $labels.instance }} expires in under 2 days"
+          description: "{{ $value | printf \"%.1f\" }} days left on the certificate served by {{ $labels.instance }}."
+
+  - name: blueprint-warning
+    rules:
+      - alert: BlueprintHttpErrorRatioElevated
+        expr: |
+          sum(rate(blueprint_http_requests_total{status=~"5.."}[5m]))
+            /
+          clamp_min(sum(rate(blueprint_http_requests_total[5m])), 1) > 0.01
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Blueprint API error ratio above 1%"
+          description: "5xx share is {{ $value | humanizePercentage }} of requests over the last 5m."
+
+      - alert: BlueprintLoginFailuresSpiking
+        expr: sum(rate(blueprint_auth_logins_total{status="failed"}[5m])) > 1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Failed logins above 1/s"
+          description: "{{ $value | printf \"%.2f\" }} failed logins per second over the last 5m."
+
+      - alert: BlueprintRateLimitSustainedHits
+        expr: sum(rate(blueprint_rate_limit_hits_total[5m])) > 5
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Rate limiting is tripping continuously"
+          description: "{{ $value | printf \"%.2f\" }} throttled requests per second over the last 5m."
+
+      - alert: BlueprintCronJobFailures
+        expr: rate(blueprint_cron_job_runs_total{status="failed"}[30m]) > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Cron handler {{ $labels.handler }} is failing"
+          description: "Handler {{ $labels.handler }} has failed runs in the last 30m."
+
+      - alert: BlueprintJobFailureBacklog
+        expr: blueprint_job_failures_24h > 5
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Job failures in the last 24h above 5"
+          description: "{{ $value }} failed job executions in the rolling 24h window."
+
+      - alert: BlueprintMatviewStale
+        expr: time() - blueprint_matview_last_success_timestamp_seconds > 7200
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Materialized view {{ $labels.view }} is stale"
+          description: "Last successful refresh of {{ $labels.view }} was {{ $value | humanizeDuration }} ago."
+
+      - alert: BlueprintDbPoolSaturated
+        expr: |
+          blueprint_db_pool_connections{state="in_use"}
+            /
+          clamp_min(blueprint_db_pool_connections{state="open"}, 1) > 0.8
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Database pool above 80% in use"
+          description: "{{ $value | humanizePercentage }} of the pool is acquired."
+
+      # FEAT-064: seven days of certificate left — the window in which a
+      # renewal has to be scheduled.
+      - alert: BlueprintTlsCertificateExpiring
+        expr: (probe_ssl_earliest_cert_expiry - time()) / 86400 < 7
+        for: 1h
+        labels:
+          severity: warning
+        annotations:
+          summary: "TLS certificate for {{ $labels.instance }} expires in under 7 days"
+          description: "{{ $value | printf \"%.1f\" }} days left on the certificate served by {{ $labels.instance }}."
+
+  - name: blueprint-info
+    rules:
+      # Baseline-relative rules: compare now against the same window a day ago.
+      # They stay silent until the previous day had traffic to compare with.
+      - alert: BlueprintHttpTrafficDropVsBaseline
+        expr: |
+          sum(rate(blueprint_http_requests_total[15m]))
+            <
+          0.5 * sum(rate(blueprint_http_requests_total[15m] offset 1d))
+            and
+          sum(rate(blueprint_http_requests_total[15m] offset 1d)) > 0
+        for: 30m
+        labels:
+          severity: info
+        annotations:
+          summary: "Request rate is under half of yesterday's"
+          description: "Current rate is {{ $value | printf \"%.2f\" }} req/s against the same window a day ago."
+
+      - alert: BlueprintRegistrationDropVsBaseline
+        expr: |
+          sum(rate(blueprint_auth_registrations_total[1h]))
+            <
+          0.5 * sum(rate(blueprint_auth_registrations_total[1h] offset 1d))
+            and
+          sum(rate(blueprint_auth_registrations_total[1h] offset 1d)) > 0
+        for: 1h
+        labels:
+          severity: info
+        annotations:
+          summary: "Registration rate is under half of yesterday's"
+          description: "Current rate is {{ $value | printf \"%.3f\" }} registrations/s against the same window a day ago."
+
+      - alert: BlueprintUnverifiedUserBacklog
+        expr: blueprint_users_unverified_total > 100
+        for: 6h
+        labels:
+          severity: info
+        annotations:
+          summary: "Unverified account backlog above 100"
+          description: "{{ $value }} registered accounts have never confirmed their e-mail."
+
+      - alert: BlueprintCacheKeyGrowth
+        expr: blueprint_cache_keys_total > 100000
+        for: 1h
+        labels:
+          severity: info
+        annotations:
+          summary: "Cache holds more than 100k keys"
+          description: "{{ $value }} keys in the cache: check TTLs on the writers introduced recently."

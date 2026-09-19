@@ -7,16 +7,24 @@ import (
 
 	"github.com/afa/blueprint/backend/internal/domain"
 	"github.com/afa/blueprint/backend/pkg/config"
+	"github.com/afa/blueprint/backend/pkg/httpx"
 	"github.com/gofiber/fiber/v2"
 )
 
 type ToolsHandler struct {
 	tools domain.AdminToolRepository
 	cfg   *config.Config
+	ping  *httpx.Client
 }
 
 func NewToolsHandler(tools domain.AdminToolRepository, cfg *config.Config) *ToolsHandler {
-	return &ToolsHandler{tools: tools, cfg: cfg}
+	return &ToolsHandler{
+		tools: tools,
+		cfg:   cfg,
+		// No circuit breaker: a ping is a diagnostic and must always reach the
+		// tool, even after a run of failures.
+		ping: httpx.New(httpx.Options{Name: "admin-tool", Timeout: 3 * time.Second}),
+	}
 }
 
 func (h *ToolsHandler) toolURL(tool domain.AdminTool) string {
@@ -47,7 +55,7 @@ func (h *ToolsHandler) toolURL(tool domain.AdminTool) string {
 func (h *ToolsHandler) ListTools(c *fiber.Ctx) error {
 	tools, err := h.tools.List(c.Context(), true)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, err.Error())
+		return err
 	}
 	// Substitute URLs from config where empty
 	for i := range tools {
@@ -61,10 +69,10 @@ func (h *ToolsHandler) ListTools(c *fiber.Ctx) error {
 func (h *ToolsHandler) CreateTool(c *fiber.Ctx) error {
 	var tool domain.AdminTool
 	if err := c.BodyParser(&tool); err != nil {
-		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+		return domain.ErrInvalidInput
 	}
 	if err := h.tools.Create(c.Context(), &tool); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, err.Error())
+		return err
 	}
 	return c.Status(fiber.StatusCreated).JSON(tool)
 }
@@ -72,18 +80,18 @@ func (h *ToolsHandler) CreateTool(c *fiber.Ctx) error {
 func (h *ToolsHandler) UpdateTool(c *fiber.Ctx) error {
 	var tool domain.AdminTool
 	if err := c.BodyParser(&tool); err != nil {
-		return fiber.NewError(fiber.StatusBadRequest, err.Error())
+		return domain.ErrInvalidInput
 	}
 	tool.ID = c.Params("id")
 	if err := h.tools.Update(c.Context(), &tool); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, err.Error())
+		return err
 	}
 	return c.JSON(tool)
 }
 
 func (h *ToolsHandler) DeleteTool(c *fiber.Ctx) error {
 	if err := h.tools.Delete(c.Context(), c.Params("id")); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, err.Error())
+		return err
 	}
 	return c.SendStatus(fiber.StatusNoContent)
 }
@@ -111,7 +119,7 @@ func (h *ToolsHandler) internalPingURL(tool domain.AdminTool) string {
 func (h *ToolsHandler) PingTool(c *fiber.Ctx) error {
 	tools, err := h.tools.List(c.Context(), false)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, err.Error())
+		return err
 	}
 
 	id := c.Params("id")
@@ -131,14 +139,17 @@ func (h *ToolsHandler) PingTool(c *fiber.Ctx) error {
 		return c.JSON(fiber.Map{"status": "unconfigured", "latency_ms": 0})
 	}
 
-	client := &http.Client{Timeout: 3 * time.Second}
 	start := time.Now()
-	resp, err := client.Get(pingURL)
-	latency := time.Since(start).Milliseconds()
-
-	if err != nil || resp.StatusCode >= 500 {
-		return c.JSON(fiber.Map{"status": "down", "latency_ms": latency})
+	status := "down"
+	req, err := http.NewRequestWithContext(c.Context(), http.MethodGet, pingURL, nil)
+	if err == nil {
+		resp, err := h.ping.Do(req)
+		if err == nil {
+			_ = resp.Body.Close()
+			if resp.StatusCode < 500 {
+				status = "up"
+			}
+		}
 	}
-	defer func() { _ = resp.Body.Close() }()
-	return c.JSON(fiber.Map{"status": "up", "latency_ms": latency})
+	return c.JSON(fiber.Map{"status": status, "latency_ms": time.Since(start).Milliseconds()})
 }

@@ -1,27 +1,37 @@
 import { ref } from 'vue'
 
 const needsUpdate = ref(false)
-let updateFn: (() => Promise<void>) | null = null
+
+let watching = false
+
+/**
+ * O plugin registra o service worker com `registerType: 'autoUpdate'` (vite.config.ts),
+ * que injeta `skipWaiting` + `clientsClaim`: o SW novo assume o controle sozinho e não
+ * existe evento de "atualização disponível" para escutar. O sinal é o `controllerchange`
+ * — a página aberta continua servida pelo bundle antigo, e o reload é a única ação que
+ * traz os assets novos.
+ *
+ * Só conta como atualização quem já estava controlado ao montar: sem controller, o
+ * primeiro `controllerchange` é a instalação inicial e não há versão antiga em uso.
+ * A inscrição é única por carga do módulo (remontagem/HMR não duplica o listener).
+ */
+function watchForUpdates() {
+  if (watching || typeof navigator === 'undefined' || !navigator.serviceWorker) return
+
+  watching = true
+  const controlled = Boolean(navigator.serviceWorker.controller)
+
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (controlled) needsUpdate.value = true
+  })
+}
 
 export function useServiceWorker() {
-  async function checkForUpdates() {
-    if ('serviceWorker' in navigator) {
-      const reg = await navigator.serviceWorker.getRegistration()
-      if (reg?.waiting) {
-        needsUpdate.value = true
-      }
-    }
-  }
+  watchForUpdates()
 
-  function onNeedRefresh(fn: () => Promise<void>) {
-    updateFn = fn
-    needsUpdate.value = true
-  }
-
-  async function updateApp() {
-    if (updateFn) await updateFn()
+  function updateApp() {
     window.location.reload()
   }
 
-  return { needsUpdate, checkForUpdates, onNeedRefresh, updateApp }
+  return { needsUpdate, updateApp }
 }

@@ -1,5 +1,8 @@
 <template>
   <div class="store-layout">
+    <!-- Token lint exemption: the sidebar toggle renders the hamburger glyph
+         U+2630 as a numeric character reference, not a colour — the hex rule
+         matches its digits. Declared residual. -->
     <button class="sidebar-toggle" @click="sidebarOpen = !sidebarOpen" aria-label="Toggle sidebar">
       &#9776;
     </button>
@@ -44,9 +47,9 @@ const isAuthenticated = computed(() => authStore.isAuthenticated)
 .sidebar {
   width: 200px;
   flex-shrink: 0;
-  border-right: 1px solid var(--border);
+  border-right: 1px solid var(--color-border);
   padding: 24px 0;
-  background: var(--bg);
+  background: var(--color-surface);
 }
 
 .sidebar nav {
@@ -60,7 +63,7 @@ const isAuthenticated = computed(() => authStore.isAuthenticated)
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: var(--text);
+  color: var(--color-text);
   margin: 0 0 12px;
   padding: 0;
 }
@@ -71,7 +74,7 @@ const isAuthenticated = computed(() => authStore.isAuthenticated)
   gap: 10px;
   padding: 8px 12px;
   border-radius: 6px;
-  color: var(--text);
+  color: var(--color-text);
   text-decoration: none;
   font-size: 14px;
   transition: background 0.15s, color 0.15s;
@@ -89,20 +92,20 @@ const isAuthenticated = computed(() => authStore.isAuthenticated)
 }
 
 .sidebar nav a:hover {
-  background: var(--code-bg);
-  color: var(--text-h);
+  background: var(--color-surface-sunken);
+  color: var(--color-text-heading);
 }
 
 .sidebar nav a.router-link-active {
-  background: var(--accent-bg);
-  color: var(--accent);
+  background: var(--color-accent-bg);
+  color: var(--color-accent);
   font-weight: 500;
 }
 
 .cart-badge {
   margin-left: auto;
-  background: var(--accent);
-  color: white;
+  background: var(--color-accent);
+  color: var(--color-text-on-accent);
   font-size: 11px;
   font-weight: 600;
   border-radius: 10px;
@@ -123,13 +126,13 @@ const isAuthenticated = computed(() => authStore.isAuthenticated)
   top: 12px;
   left: 12px;
   z-index: 100;
-  background: var(--bg);
-  border: 1px solid var(--border);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
   border-radius: 6px;
   padding: 6px 10px;
   cursor: pointer;
   font-size: 18px;
-  color: var(--text-h);
+  color: var(--color-text-heading);
 }
 
 @media (max-width: 768px) {
@@ -145,7 +148,7 @@ const isAuthenticated = computed(() => authStore.isAuthenticated)
     z-index: 99;
     transform: translateX(-100%);
     transition: transform 0.2s;
-    box-shadow: var(--shadow);
+    box-shadow: var(--shadow-md);
     padding-top: 56px;
   }
 

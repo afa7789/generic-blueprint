@@ -19,7 +19,7 @@ import (
 )
 
 func setupBlogApp() (*fiber.App, *testutil.MockBlogRepo) {
-	app := fiber.New()
+	app := fiber.New(fiber.Config{ErrorHandler: handlers.ErrorHandler})
 	blogRepo := testutil.NewMockBlogRepo()
 	cfg := &config.Config{
 		Env:         "development",

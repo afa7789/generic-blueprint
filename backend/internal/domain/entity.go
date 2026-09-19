@@ -6,11 +6,14 @@ import (
 )
 
 type User struct {
-	ID               string     `json:"id"`
-	Email            string     `json:"email"`
-	PasswordHash     string     `json:"-"`
-	Name             *string    `json:"name"`
-	Role             string     `json:"role"`
+	ID           string  `json:"id"`
+	Email        string  `json:"email"`
+	PasswordHash string  `json:"-"`
+	Name         *string `json:"name"`
+	Role         string  `json:"role"`
+	// Tier is the per-tier rate-limit plan (users.tier, migration 024). The
+	// zero value means the column default was never read; treat it as free.
+	Tier             string     `json:"tier"`
 	EmailVerified    bool       `json:"email_verified"`
 	EmailVerifiedAt  *time.Time `json:"email_verified_at,omitempty"`
 	StripeCustomerID *string    `json:"stripe_customer_id,omitempty"`

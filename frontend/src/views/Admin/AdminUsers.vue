@@ -51,6 +51,7 @@
 import { ref, onMounted } from 'vue'
 import { api } from '../../services/api'
 import HelperBox from '../../components/admin/HelperBox.vue'
+import { formatDate } from '../../utils/format'
 
 interface User {
   id: string
@@ -99,10 +100,6 @@ async function deleteUser(id: string) {
   }
 }
 
-function formatDate(d: string) {
-  return new Date(d).toLocaleDateString()
-}
-
 onMounted(load)
 </script>
 
@@ -117,11 +114,11 @@ onMounted(load)
 .admin-table td {
   text-align: left;
   padding: 10px 12px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .admin-table th {
-  color: var(--text);
+  color: var(--color-text);
   font-weight: 500;
   font-size: 12px;
   text-transform: uppercase;
@@ -129,7 +126,7 @@ onMounted(load)
 }
 
 .mono {
-  font-family: var(--mono);
+  font-family: var(--font-mono);
   font-size: 12px;
   max-width: 80px;
   overflow: hidden;
@@ -138,27 +135,12 @@ onMounted(load)
 }
 
 select {
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text-h);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text-heading);
   padding: 4px 8px;
   border-radius: 4px;
   font-size: 13px;
-}
-
-.btn-danger {
-  background: none;
-  border: 1px solid #e53e3e;
-  color: #e53e3e;
-  padding: 4px 10px;
-  border-radius: 4px;
-  cursor: pointer;
-  font-size: 13px;
-}
-
-.btn-danger:hover {
-  background: #e53e3e;
-  color: #fff;
 }
 
 .pagination {
@@ -170,9 +152,9 @@ select {
 }
 
 .pagination button {
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text-h);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text-heading);
   padding: 6px 14px;
   border-radius: 4px;
   cursor: pointer;
@@ -183,9 +165,4 @@ select {
   cursor: default;
 }
 
-.error {
-  color: #e53e3e;
-  margin-bottom: 12px;
-  font-size: 14px;
-}
 </style>

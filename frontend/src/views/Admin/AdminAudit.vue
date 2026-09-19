@@ -34,7 +34,7 @@
         <tbody>
           <template v-for="entry in entries" :key="entry.id">
             <tr class="audit-row" @click="toggleExpand(entry.id)" :class="{ expanded: expandedId === entry.id }">
-              <td>{{ formatDate(entry.created_at) }}</td>
+              <td>{{ formatDateTime(entry.created_at) }}</td>
               <td class="mono">{{ entry.user_id }}</td>
               <td><span class="action-badge">{{ entry.action }}</span></td>
               <td>{{ entry.resource }}</td>
@@ -49,7 +49,7 @@
           </template>
         </tbody>
       </table>
-      <div v-if="!entries.length" class="empty">No audit entries found.</div>
+      <EmptyState v-if="!entries.length" title="No audit entries found." icon="fa-clipboard-list" />
 
       <div class="pagination">
         <button :disabled="page <= 1" @click="page--; loadAudit()">Prev</button>
@@ -64,6 +64,8 @@
 import { ref, onMounted } from 'vue'
 import { api } from '../../services/api'
 import HelperBox from '../../components/admin/HelperBox.vue'
+import EmptyState from '../../components/common/EmptyState.vue'
+import { formatDateTime } from '../../utils/format'
 
 interface AuditEntry {
   id: string
@@ -110,10 +112,6 @@ function toggleExpand(id: string) {
   expandedId.value = expandedId.value === id ? null : id
 }
 
-function formatDate(d: string) {
-  return new Date(d).toLocaleString()
-}
-
 onMounted(loadAudit)
 </script>
 
@@ -127,18 +125,18 @@ onMounted(loadAudit)
 
 .filter-bar input,
 .filter-bar select {
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text-h);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text-heading);
   padding: 6px 10px;
   border-radius: 4px;
   font-size: 13px;
 }
 
 .filter-bar button {
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text-h);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text-heading);
   padding: 6px 14px;
   border-radius: 4px;
   cursor: pointer;
@@ -155,11 +153,11 @@ onMounted(loadAudit)
 .admin-table td {
   text-align: left;
   padding: 10px 12px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .admin-table th {
-  color: var(--text);
+  color: var(--color-text);
   font-weight: 500;
   font-size: 12px;
   text-transform: uppercase;
@@ -173,43 +171,37 @@ onMounted(loadAudit)
 
 .audit-row:hover,
 .audit-row.expanded {
-  background: var(--code-bg);
+  background: var(--color-surface-sunken);
 }
 
 .mono {
-  font-family: var(--mono);
+  font-family: var(--font-mono);
   font-size: 12px;
 }
 
 .action-badge {
   display: inline-block;
-  background: var(--code-bg);
-  color: var(--text-h);
+  background: var(--color-surface-sunken);
+  color: var(--color-text-heading);
   padding: 2px 8px;
   border-radius: 4px;
   font-size: 12px;
-  font-family: var(--mono);
+  font-family: var(--font-mono);
 }
 
 .details-cell {
-  background: var(--code-bg);
+  background: var(--color-surface-sunken);
   padding: 0;
 }
 
 .details-cell pre {
   margin: 0;
   padding: 12px 20px;
-  font-family: var(--mono);
+  font-family: var(--font-mono);
   font-size: 12px;
-  color: var(--text-h);
+  color: var(--color-text-heading);
   white-space: pre-wrap;
   word-break: break-all;
-}
-
-.empty {
-  color: var(--text);
-  font-size: 14px;
-  margin-top: 16px;
 }
 
 .pagination {
@@ -221,9 +213,9 @@ onMounted(loadAudit)
 }
 
 .pagination button {
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text-h);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text-heading);
   padding: 6px 14px;
   border-radius: 4px;
   cursor: pointer;
@@ -234,9 +226,4 @@ onMounted(loadAudit)
   cursor: default;
 }
 
-.error {
-  color: #ef4444;
-  font-size: 14px;
-  margin-bottom: 12px;
-}
 </style>

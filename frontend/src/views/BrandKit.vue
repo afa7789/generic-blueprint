@@ -209,24 +209,24 @@ function downloadAsset(url: string, filename: string) {
           <div class="bk-type-card">
             <div class="bk-type-label">Body Font</div>
             <div class="bk-type-family">{{ brand.font_family || 'system-ui, Segoe UI, Roboto, sans-serif' }}</div>
-            <div class="bk-type-preview" :style="{ fontFamily: brand.font_family || 'var(--sans)' }">
+            <div class="bk-type-preview" :style="{ fontFamily: brand.font_family || 'var(--font-sans)' }">
               Aa Bb Cc Dd Ee Ff Gg Hh Ii Jj Kk Ll Mm Nn Oo Pp Qq Rr Ss Tt Uu Vv Ww Xx Yy Zz
             </div>
-            <div class="bk-type-preview bk-type-preview--sm" :style="{ fontFamily: brand.font_family || 'var(--sans)' }">
+            <div class="bk-type-preview bk-type-preview--sm" :style="{ fontFamily: brand.font_family || 'var(--font-sans)' }">
               The quick brown fox jumps over the lazy dog. 0123456789
             </div>
           </div>
           <div class="bk-type-card">
             <div class="bk-type-label">Heading Font</div>
             <div class="bk-type-family">{{ brand.heading_font || 'system-ui, Segoe UI, Roboto, sans-serif' }}</div>
-            <div class="bk-type-preview bk-type-preview--heading" :style="{ fontFamily: brand.heading_font || 'var(--heading)' }">
+            <div class="bk-type-preview bk-type-preview--heading" :style="{ fontFamily: brand.heading_font || 'var(--font-heading)' }">
               Heading Preview Text
             </div>
           </div>
           <div class="bk-type-card">
             <div class="bk-type-label">Monospace Font</div>
             <div class="bk-type-family">{{ brand.mono_font || 'ui-monospace, Consolas, monospace' }}</div>
-            <div class="bk-type-preview bk-type-preview--mono" :style="{ fontFamily: brand.mono_font || 'var(--mono)' }">
+            <div class="bk-type-preview bk-type-preview--mono" :style="{ fontFamily: brand.mono_font || 'var(--font-mono)' }">
               const blueprint = { version: '1.0', ready: true };
             </div>
           </div>
@@ -264,14 +264,14 @@ function downloadAsset(url: string, filename: string) {
 .bk-hero h1 {
   font-size: 40px;
   font-weight: 700;
-  color: var(--text-h);
+  color: var(--color-text-heading);
   margin: 0 0 12px;
   letter-spacing: -0.5px;
 }
 
 .bk-subtitle {
   font-size: 18px;
-  color: var(--text);
+  color: var(--color-text);
   margin: 0;
   max-width: 560px;
   line-height: 1.6;
@@ -279,7 +279,7 @@ function downloadAsset(url: string, filename: string) {
 
 .bk-loading {
   padding: 48px 0;
-  color: var(--text);
+  color: var(--color-text);
   font-size: 16px;
 }
 
@@ -290,10 +290,10 @@ function downloadAsset(url: string, filename: string) {
 .bk-section-title {
   font-size: 22px;
   font-weight: 600;
-  color: var(--text-h);
+  color: var(--color-text-heading);
   margin: 0 0 24px;
   padding-bottom: 12px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--color-border);
   letter-spacing: -0.3px;
 }
 
@@ -305,10 +305,10 @@ function downloadAsset(url: string, filename: string) {
 }
 
 .bk-asset-card {
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: 12px;
   overflow: hidden;
-  background: var(--bg);
+  background: var(--color-surface);
 }
 
 .bk-asset-preview {
@@ -319,6 +319,11 @@ function downloadAsset(url: string, filename: string) {
   padding: 24px;
 }
 
+/* Token lint exemption (DESIGN.md §8): fixed light/dark backdrops for the brand
+ * assets, not app chrome. The inverted logo must be shown on the brand's dark
+ * surface and the normal logo on the brand's light one regardless of the theme the
+ * visitor uses, so --color-surface (theme-dependent) is wrong here. Declared
+ * residual; values are the brand-kit's own light/dark surface inputs. */
 .bk-asset-preview--light {
   background: #f9fafb;
 }
@@ -356,18 +361,18 @@ function downloadAsset(url: string, filename: string) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--color-border);
 }
 
 .bk-asset-name {
   font-size: 13px;
   font-weight: 500;
-  color: var(--text-h);
+  color: var(--color-text-heading);
 }
 
 .bk-asset-desc {
   font-size: 12px;
-  color: var(--text);
+  color: var(--color-text);
   line-height: 1.4;
 }
 
@@ -380,18 +385,18 @@ function downloadAsset(url: string, filename: string) {
 .bk-btn {
   font-size: 12px;
   padding: 5px 12px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: 6px;
-  background: var(--bg);
-  color: var(--text-h);
+  background: var(--color-surface);
+  color: var(--color-text-heading);
   cursor: pointer;
   transition: background 0.15s, color 0.15s;
 }
 
 .bk-btn:hover {
-  background: var(--accent);
-  color: #fff;
-  border-color: var(--accent);
+  background: var(--color-accent);
+  color: var(--color-text-on-accent);
+  border-color: var(--color-accent);
 }
 
 /* Palette */
@@ -410,10 +415,15 @@ function downloadAsset(url: string, filename: string) {
 .bk-palette-group {
   padding: 24px;
   border-radius: 12px;
-  border: 1px solid var(--border);
-  background: var(--bg);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
 }
 
+/* Token lint exemption (DESIGN.md §8): the dark column is the brand's OWN dark
+ * palette (values come from /api/v1/brand-kit), shown as a spec sheet. It must stay
+ * dark while the visitor is in light mode, so it cannot read --color-* (which tracks
+ * the app theme). The exemption covers every `.bk-palette-group--dark ...` descendant
+ * rule below (mode title, swatch label, hex, copy button). Declared residual. */
 .bk-palette-group--dark {
   background: #111827;
   border-color: #374151;
@@ -424,7 +434,7 @@ function downloadAsset(url: string, filename: string) {
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--text);
+  color: var(--color-text);
   margin: 0 0 16px;
 }
 
@@ -462,7 +472,7 @@ function downloadAsset(url: string, filename: string) {
 .bk-swatch-label {
   font-size: 13px;
   font-weight: 500;
-  color: var(--text-h);
+  color: var(--color-text-heading);
   min-width: 70px;
 }
 
@@ -472,7 +482,7 @@ function downloadAsset(url: string, filename: string) {
 
 .bk-swatch-hex {
   font-size: 12px;
-  color: var(--text);
+  color: var(--color-text);
   font-family: monospace;
   flex: 1;
   min-width: 0;
@@ -488,10 +498,10 @@ function downloadAsset(url: string, filename: string) {
 .bk-copy-btn {
   font-size: 11px;
   padding: 3px 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: 4px;
   background: transparent;
-  color: var(--text);
+  color: var(--color-text);
   cursor: pointer;
   white-space: nowrap;
   transition: background 0.15s, color 0.15s;
@@ -504,9 +514,9 @@ function downloadAsset(url: string, filename: string) {
 
 .bk-copy-btn:hover,
 .bk-copy-btn.copied {
-  background: var(--accent);
-  color: #fff;
-  border-color: var(--accent);
+  background: var(--color-accent);
+  color: var(--color-text-on-accent);
+  border-color: var(--color-accent);
 }
 
 /* Typography */
@@ -518,9 +528,9 @@ function downloadAsset(url: string, filename: string) {
 
 .bk-type-card {
   padding: 24px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: 12px;
-  background: var(--bg);
+  background: var(--color-surface);
 }
 
 .bk-type-label {
@@ -528,24 +538,27 @@ function downloadAsset(url: string, filename: string) {
   font-weight: 600;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--text);
+  color: var(--color-text);
   opacity: 0.6;
   margin-bottom: 4px;
 }
 
 .bk-type-family {
   font-size: 13px;
-  color: var(--text);
+  color: var(--color-text);
   margin-bottom: 12px;
   font-family: monospace;
 }
 
 .bk-type-preview {
   font-size: 20px;
-  color: var(--text-h);
+  color: var(--color-text-heading);
   line-height: 1.4;
 }
 
+/* Token lint exemption: `--heading` / `--mono` below are BEM class names bound in
+ * the template, not custom-property reads. The retired-token rule matches the exact
+ * name after `--`, so it flags them. Declared residual. */
 .bk-type-preview--heading {
   font-size: 28px;
   font-weight: 700;
@@ -553,7 +566,7 @@ function downloadAsset(url: string, filename: string) {
 
 .bk-type-preview--sm {
   font-size: 15px;
-  color: var(--text);
+  color: var(--color-text);
   margin-top: 8px;
 }
 
@@ -573,7 +586,7 @@ function downloadAsset(url: string, filename: string) {
 
 .bk-guidelines li {
   font-size: 15px;
-  color: var(--text);
+  color: var(--color-text);
   line-height: 1.6;
   padding-left: 20px;
   position: relative;
@@ -583,7 +596,7 @@ function downloadAsset(url: string, filename: string) {
   content: "—";
   position: absolute;
   left: 0;
-  color: var(--accent);
+  color: var(--color-accent);
   font-weight: 600;
 }
 </style>

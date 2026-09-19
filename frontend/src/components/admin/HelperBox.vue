@@ -22,8 +22,8 @@ defineProps<{
 
 <style scoped>
 .helper-box {
-  border-left: 3px solid var(--accent);
-  background: var(--code-bg, #f8f8f8);
+  border-left: 3px solid var(--color-accent);
+  background: var(--color-surface-sunken);
   padding: 12px 16px;
   border-radius: 0 8px 8px 0;
   margin-bottom: 20px;
@@ -34,12 +34,12 @@ defineProps<{
   margin: 0 0 4px;
   font-size: 13px;
   font-weight: 600;
-  color: var(--text-h);
+  color: var(--color-text-heading);
 }
 
 .helper-box p {
   margin: 0 0 8px;
-  color: var(--text);
+  color: var(--color-text);
   line-height: 1.5;
 }
 
@@ -50,15 +50,15 @@ defineProps<{
 .env-notice,
 .flag-notice {
   margin-top: 6px;
-  color: var(--text);
+  color: var(--color-text);
 }
 
 .env-notice code,
 .flag-notice code {
-  background: var(--bg);
+  background: var(--color-surface);
   padding: 1px 5px;
   border-radius: 4px;
   font-size: 12px;
-  color: var(--accent);
+  color: var(--color-accent);
 }
 </style>

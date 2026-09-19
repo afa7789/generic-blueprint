@@ -30,19 +30,50 @@ func (l *Logger) Error(ctx context.Context, msg string, meta ...map[string]inter
 	l.write(ctx, "error", msg, meta)
 }
 
+// firstMeta returns the single optional metadata map passed to Info/Warn/Error
+// (nil when absent).
+func firstMeta(meta []map[string]interface{}) map[string]interface{} {
+	if len(meta) > 0 {
+		return meta[0]
+	}
+	return nil
+}
+
 func (l *Logger) write(ctx context.Context, level, msg string, meta []map[string]interface{}) {
-	_ = ctx
+	// Redaction happens here, once, so no caller can leak a credential and no
+	// log sink (stdout or the database) ever sees one.
+	msg = Redact(msg)
+	requestID := RequestIDFrom(ctx)
+
 	// Always write to stdout
-	log.Printf("[%s] [%s] %s", level, l.source, msg)
+	if requestID != "" {
+		log.Printf("[%s] [%s] %s request_id=%s", level, l.source, msg, requestID)
+	} else {
+		log.Printf("[%s] [%s] %s", level, l.source, msg)
+	}
 
 	// Write to DB if repo available
 	if l.repo == nil {
 		return
 	}
 
+	fields := map[string]interface{}{}
+	for k, v := range firstMeta(meta) {
+		if s, ok := v.(string); ok {
+			v = Redact(s)
+		}
+		fields[k] = v
+	}
+	if requestID != "" {
+		fields["request_id"] = requestID
+	}
+
 	var metadata json.RawMessage
-	if len(meta) > 0 {
-		metadata, _ = json.Marshal(meta[0])
+	if len(fields) > 0 {
+		encoded, err := json.Marshal(fields)
+		if err == nil {
+			metadata = json.RawMessage(Redact(string(encoded)))
+		}
 	}
 
 	src := l.source

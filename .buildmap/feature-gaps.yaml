@@ -1,0 +1,2514 @@
+# feature-gaps.yaml — auditoria do blueprint contra feature-graph.yaml
+# classification:
+#   BLOCKER     comportamento canônico não pode ser satisfeito / quebra dependentes
+#   INCORRECT   comportamento implementado contradiz o grafo (ou a doc o contradiz)
+#   INCOMPLETE  comportamento requerido ausente ou inacabado
+#   TEST_GAP    comportamento esperado sem verificação suficiente
+#   DOC_GAP     documentação diverge do canônico
+#   LEGACY      comportamento obsoleto que contradiz o sistema canônico
+#   IMPROVEMENT melhoria não obrigatória
+
+schema: feature-gaps/v1
+generated: '2026-09-18'
+summary:
+  BLOCKER: 1
+  INCORRECT: 3
+  INCOMPLETE: 116
+  TEST_GAP: 0
+  DOC_GAP: 1
+  LEGACY: 0
+  IMPROVEMENT: 2
+findings:
+- id: GAP-001
+  feature: FEAT-001
+  classification: INCOMPLETE
+  severity: medium
+  description: Interface única de envio de e-mail com implementações SMTP/HTTP-provider e NoOp para dev,
+    construindo mensagens MIME (texto+HTML+anexos) de forma testável.
+  expected_behavior:
+  - Enviar e-mail é uma chamada de interface única; implementação NoOp não falha em dev.
+  - Mensagem MIME com texto+HTML+anexo é construída sem servidor SMTP (teste unitário).
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'smtp-mailer (astral_project): '
+  - 'eap-email-sender-abstraction (eapbuild): '
+  - 'UCM-016 (umcentavo_monorepo): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: high
+  downstream_impact:
+  - FEAT-002
+  - FEAT-003
+  - FEAT-004
+  - FEAT-008
+  dependencies: []
+  tags: []
+- id: GAP-002
+  feature: FEAT-002
+  classification: BLOCKER
+  severity: critical
+  description: Emitir token de uso único com TTL no Redis, enviar link por e-mail, consumir token atomicamente
+    e trocar o hash da senha; hoje o handler retorna sucesso sem alterar nada.
+  expected_behavior:
+  - POST /auth/forgot-password cria token com TTL e dispara e-mail via FEAT-001.
+  - POST /auth/reset-password com token válido troca o hash da senha e invalida tokens; token reutilizado
+    falha.
+  observed_behavior: Existe rota/UI no blueprint, mas o efeito descrito não acontece.
+  evidence:
+  - 'password-reset-real (astral_project): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies:
+  - FEAT-001
+  tags: []
+- id: GAP-003
+  feature: FEAT-003
+  classification: INCORRECT
+  severity: high
+  description: Emitir token de verificação no registro, enviar por e-mail, consumir via endpoint público
+    e bloquear login de conta não verificada quando a flag está ligada.
+  expected_behavior:
+  - Registro cria token de verificação e envia e-mail.
+  - Com a flag ligada, login de conta não verificada é bloqueado; consumir o token libera o login.
+  observed_behavior: Com a flag email_verification_required LIGADA o registro grava verify:<token> (auth.go:151,
+    TTL 24h) mas nenhuma rota consome a chave e nenhum e-mail é enviado; o login passa a exigir email_verified
+    (auth.go:208-213), o que tranca permanentemente toda conta nova. Com a flag DESLIGADA (default) o
+    registro auto-verifica.
+  evidence:
+  - backend/internal/handlers/auth.go:146-164 (escrita do token + TODO de envio)
+  - backend/internal/handlers/auth.go:208-213 (403 para não verificado)
+  - backend/migrations/015_add_email_verification.up.sql (flag nasce false)
+  - 'busca por consumidor de verify:<token>: nenhum resultado'
+  affected_files:
+  - backend/internal/handlers/auth.go
+  - backend/migrations/015_add_email_verification.up.sql
+  - .claude/IMPROVEMENTS.md
+  confidence: high
+  downstream_impact: []
+  dependencies:
+  - FEAT-001
+  tags:
+  - SPEC_CORRECTION
+- id: GAP-004
+  feature: FEAT-004
+  classification: INCOMPLETE
+  severity: medium
+  description: Enfileirar o envio em worker/fila para que latência e falha de provedor não afetem a resposta
+    HTTP, com retry e histórico.
+  expected_behavior:
+  - A resposta HTTP de um endpoint que dispara e-mail retorna antes do envio efetivo.
+  - Falha do provedor não altera o status HTTP e é retentada pelo worker.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'eap-notify-worker-decoupling (eapbuild): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies:
+  - FEAT-001
+  - FEAT-020
+  tags: []
+- id: GAP-005
+  feature: FEAT-005
+  classification: INCOMPLETE
+  severity: medium
+  description: Validar no start que JWT_SECRET, cookies Secure, CORS, DATABASE_URL e demais segredos não
+    estão em valores default; abortar o boot em ENV=production.
+  expected_behavior:
+  - Boot com ENV=production e JWT_SECRET default aborta com erro explícito.
+  - Boot de desenvolvimento continua funcionando sem os segredos de produção.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'prod-config-gate (astral_project): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact:
+  - FEAT-007
+  - FEAT-146
+  dependencies: []
+  tags: []
+- id: GAP-006
+  feature: FEAT-006
+  classification: IMPROVEMENT
+  severity: low
+  description: Redigir tokens, senhas e chaves de query string antes de persistir/emitir logs, evitando
+    vazamento em rotas sensíveis.
+  expected_behavior:
+  - Log de requisição com token em query string não contém o token em claro.
+  - Redação é verificada por teste unitário do logger.
+  observed_behavior: Já existe no blueprint; o delta é de profundidade, não de existência.
+  evidence:
+  - 'redacting-logger (astral_project): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies: []
+  tags: []
+- id: GAP-007
+  feature: FEAT-007
+  classification: INCOMPLETE
+  severity: medium
+  description: Emitir/revogar API keys com escopos, autenticar chamadas sem cookies de sessão e versionar
+    o contrato público separadamente do BFF do frontend.
+  expected_behavior:
+  - Chamada à API pública com API key válida de escopo X autoriza apenas rotas de escopo X.
+  - Key revogada retorna 401; ausência de cookie de sessão não impede o acesso autenticado por key.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'external-rest-api-apikeys (astral_project): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies:
+  - FEAT-005
+  tags: []
+- id: GAP-008
+  feature: FEAT-008
+  classification: INCOMPLETE
+  severity: medium
+  description: Convidar usuário por e-mail com token assinado e expiração, resgatar uma única vez em transação,
+    aplicando papel/plano pré-definido.
+  expected_behavior:
+  - Convite gera token assinado com expiração e envia e-mail.
+  - Resgate aplica papel/plano e marca o convite como usado; segundo resgate falha.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'invite-system (astral_project): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies:
+  - FEAT-001
+  tags: []
+- id: GAP-009
+  feature: FEAT-009
+  classification: INCOMPLETE
+  severity: medium
+  description: Limitar por identidade e por tier do plano com múltiplas janelas simultâneas (minuto, dia,
+    mês, vitalício) e gate premium, além do limitador por rota existente.
+  expected_behavior:
+  - Requisição que excede a janela mensal é rejeitada mesmo estando dentro da janela por minuto.
+  - Teto vitalício bloqueia definitivamente após o limite.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'tiered-ratelimits (astral_project): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact:
+  - FEAT-010
+  dependencies: []
+  tags: []
+- id: GAP-010
+  feature: FEAT-010
+  classification: INCOMPLETE
+  severity: medium
+  description: Emitir Retry-After coerente, não vazar PII na chave do Redis, contabilizar métrica quando
+    o limitador está degradado e aplicar bucket por token de API.
+  expected_behavior:
+  - Resposta 429 inclui Retry-After coerente com a janela.
+  - Chave de rate limit não contém e-mail/telefone em claro.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'eap-ratelimit-hardening (eapbuild): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies:
+  - FEAT-009
+  tags: []
+- id: GAP-011
+  feature: FEAT-011
+  classification: INCORRECT
+  severity: high
+  description: max_login_attempts, login_lock_duration, password_min_length e session_max_age existem
+    no banco e no painel mas nenhum handler os lê; aplicar contagem de tentativas, lockout e política
+    de senha.
+  expected_behavior:
+  - max_login_attempts excedido bloqueia novos logins pelo login_lock_duration configurado.
+  - Senha menor que password_min_length é rejeitada no registro e na troca.
+  observed_behavior: Existe rota/UI no blueprint, mas o efeito descrito não acontece.
+  evidence:
+  - 'brute-force-dead-settings (blueprint): '
+  - 'UCM-032 (umcentavo_monorepo): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies: []
+  tags: []
+- id: GAP-012
+  feature: FEAT-012
+  classification: INCOMPLETE
+  severity: medium
+  description: Fornecer double-submit/token por cookie e verificação de Origin/Referer para requisições
+    que mudam estado, além do SameSite atual.
+  expected_behavior:
+  - Requisição de mutação sem token CSRF/origem válida é rejeitada.
+  - Requisições seguras (GET) não exigem token.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'UCM-030 (umcentavo_monorepo): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies: []
+  tags: []
+- id: GAP-013
+  feature: FEAT-013
+  classification: INCOMPLETE
+  severity: medium
+  description: Carregar entidade por id com checagem de posse/staff em um único helper genérico, mascarando
+    existência de recursos de terceiros.
+  expected_behavior:
+  - Identificador de recurso de terceiro retorna 404 e não 403, sem revelar existência.
+  - Helper é único ponto de checagem de posse usado pelos handlers de recurso.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'eap-owner-mask-helper (eapbuild): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact:
+  - FEAT-014
+  - FEAT-015
+  dependencies: []
+  tags: []
+- id: GAP-014
+  feature: FEAT-014
+  classification: INCOMPLETE
+  severity: medium
+  description: Transportar tenant no contexto da request, resolver por host/subdomínio e executar transações
+    em RunInTenantTx, com testes de isolamento entre tenants.
+  expected_behavior:
+  - Consulta de tenant A nunca retorna linha de tenant B, comprovado por teste de isolamento.
+  - Requisição sem tenant resolvido é rejeitada.
+  observed_behavior: 'Mecanismo pronto e testado, mas NAO ativado. A migration 023
+    habilita RLS com ENABLE sem FORCE e a aplicacao conecta como `blueprint`, o dono da
+    tabela, que o Postgres deixa ignorar as proprias policies; RunInTenantTx nao tem
+    chamador em producao, RequireTenant so aparece no proprio teste e nenhum arquivo de
+    internal/ ou cmd/ le tenant_id. Declarado dormente em docs/DEFERRED.md DEF-010 com
+    plano de ativacao (papel nao-dono + FORCE + mount do RequireTenant).'
+  evidence:
+  - 'backend/migrations/023_enable_rls_users.up.sql (ENABLE sem FORCE)'
+  - 'backend/migrations_test/rls_isolation_test.go (prova isolamento com o papel nao-dono blueprint_tenant_app)'
+  - 'backend/pkg/database/tenantctx.go'
+  - 'backend/pkg/middleware/tenant.go'
+  - 'docs/DEFERRED.md DEF-010'
+  affected_files:
+  - backend/migrations/023_enable_rls_users.up.sql
+  - backend/pkg/database/tenantctx.go
+  - backend/pkg/middleware/tenant.go
+  - docs/DEFERRED.md
+  confidence: high
+  downstream_impact: []
+  dependencies:
+  - FEAT-013
+  tags: []
+- id: GAP-015
+  feature: FEAT-015
+  classification: INCOMPLETE
+  severity: medium
+  description: Permitir que staff assuma a visão de um usuário sem alterar identidade autenticada, travando
+    escritas e registrando a impersonação no audit trail.
+  expected_behavior:
+  - Sessão impersonada não consegue concluir operação de escrita.
+  - Impersonação registra ator, alvo e janela no audit trail.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'UCM-031 (umcentavo_monorepo): '
+  - 'UCM-013 (umcentavo_monorepo): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact:
+  - FEAT-101
+  dependencies:
+  - FEAT-013
+  tags: []
+- id: GAP-016
+  feature: FEAT-016
+  classification: IMPROVEMENT
+  severity: low
+  description: Aplicar limites específicos por endpoint (upload grande vs JSON pequeno) no nível do fasthttp,
+    em vez de um teto global único.
+  expected_behavior:
+  - Rota de upload aceita payload grande que a rota JSON rejeita.
+  - Limite global por env permanece como teto.
+  observed_behavior: Já existe no blueprint; o delta é de profundidade, não de existência.
+  evidence:
+  - 'eap-per-route-body-limit (eapbuild): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies: []
+  tags: []
+- id: GAP-017
+  feature: FEAT-017
+  classification: INCOMPLETE
+  severity: medium
+  description: Interface de antivírus acionada após o upload, com implementação ClamAV por TCP e NoOp
+    em dev/test.
+  expected_behavior:
+  - Arquivo com assinatura maliciosa conhecida é rejeitado no commit do upload.
+  - Com scanner desabilitado o sistema opera em NoOp sem falhar.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'eap-clamav-scanner (eapbuild): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies:
+  - FEAT-028
+  tags: []
+- id: GAP-020
+  feature: FEAT-020
+  classification: INCOMPLETE
+  severity: medium
+  description: Separar workers do processo HTTP, com streams/consumer groups idempotentes criados no boot
+    e contrato explícito de que a API nunca executa trabalho pesado inline.
+  expected_behavior:
+  - Processo HTTP não executa trabalho pesado inline; trabalho é consumido por worker separado.
+  - Streams e consumer groups existem no boot e o boot é idempotente (reexecução não falha).
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'eap-multi-worker-pipeline (eapbuild): '
+  - 'asynq-job-runtime (astral_project): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: high
+  downstream_impact:
+  - FEAT-004
+  - FEAT-021
+  - FEAT-022
+  - FEAT-023
+  - FEAT-038
+  - FEAT-141
+  dependencies: []
+  tags: []
+- id: GAP-021
+  feature: FEAT-021
+  classification: INCOMPLETE
+  severity: medium
+  description: Reivindicar o PEL pendente com XPending + XClaim antes de entrar no loop de leitura, evitando
+    jobs presos por restart.
+  expected_behavior:
+  - Mensagem pendente deixada por worker morto é reivindicada e processada no próximo boot.
+  - Teste com Redis embutido cobre órfão único, múltiplos consumidores e PEL vazio.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'eap-stream-pel-recovery (eapbuild): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies:
+  - FEAT-020
+  tags: []
+- id: GAP-022
+  feature: FEAT-022
+  classification: INCOMPLETE
+  severity: medium
+  description: ACK independente do resultado, dead-letter para falha permanente e semáforo de vagas por
+    worker configurável por env com clamp.
+  expected_behavior:
+  - Mensagem que falha sempre é movida para dead-letter e não trafega em loop.
+  - Concorrência do worker respeita o env, com clamp 1..16.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'eap-xack-anyway (eapbuild): '
+  - 'eap-worker-concurrency-slots (eapbuild): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies:
+  - FEAT-020
+  tags: []
+- id: GAP-023
+  feature: FEAT-023
+  classification: INCOMPLETE
+  severity: medium
+  description: Postgres como fonte de verdade do ciclo de vida do job, com sweep periódico que completa
+    jobs cujo artefato já existe, re-enfileira órfãos e não reenfileira falhas permanentes.
+  expected_behavior:
+  - Job travado cujo artefato já existe é marcado concluído pelo sweep, sem reprocessar.
+  - Job falho permanente não é reenfileirado pelo sweep.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'eap-durable-job-state (eapbuild): '
+  - 'job-autoheal-reconciler (astral_project): '
+  - 'eap-reconcile-sweeper (eapbuild): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: high
+  downstream_impact:
+  - FEAT-024
+  dependencies:
+  - FEAT-020
+  tags: []
+- id: GAP-024
+  feature: FEAT-024
+  classification: INCOMPLETE
+  severity: medium
+  description: Orquestrar estágios determinísticos + LLM + render com transições idempotentes, fast-path
+    de estágios concluídos e invalidação por fingerprint de input versionado por catálogo de versões.
+  expected_behavior:
+  - Reexecutar o pipeline com o mesmo input reaproveita estágios concluídos.
+  - Mudar a versão do catálogo invalida o cache do estágio afetado.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'idempotent-stage-pipeline (astral_project): '
+  - 'per-request-stage-repo (astral_project): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact:
+  - FEAT-128
+  dependencies:
+  - FEAT-023
+  tags: []
+- id: GAP-025
+  feature: FEAT-025
+  classification: INCOMPLETE
+  severity: medium
+  description: Migrations e código conviverem com schema mais novo que o binário, permitindo rollback
+    real sem downtime.
+  expected_behavior:
+  - Rodar um binário antigo contra schema novo não quebra leitura/escrita do caminho crítico.
+  - Procedimento de rollback documentado executa sem migração destrutiva.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'eap-migration-rollback-tolerance (eapbuild): '
+  - 'eap-migration-ahead-tolerance (eapbuild): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies: []
+  tags: []
+- id: GAP-026
+  feature: FEAT-026
+  classification: INCOMPLETE
+  severity: medium
+  description: Purga agendada de blobs órfãos e de registros expirados, com dívida de refcount explicitamente
+    documentada.
+  expected_behavior:
+  - Cron remove blobs sem referência e registra contagem por execução.
+  - Registro expirado é purgado conforme política declarada.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'eap-retention-crons (eapbuild): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies:
+  - FEAT-028
+  tags: []
+- id: GAP-027
+  feature: FEAT-027
+  classification: INCOMPLETE
+  severity: medium
+  description: 'Chaves com namespace por identidade e TTL variável conforme janela de negócio (ex.: fora
+    de horário), evitando servir dado obsoleto no momento crítico.'
+  expected_behavior:
+  - Cache de dado por usuário nunca é servido para outro usuário.
+  - TTL muda conforme a janela de negócio declarada.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'UCM-028 (umcentavo_monorepo): '
+  - 'public-anon-endpoints-redis-cache (astral_project): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: high
+  downstream_impact: []
+  dependencies: []
+  tags: []
+- id: GAP-028
+  feature: FEAT-028
+  classification: INCOMPLETE
+  severity: medium
+  description: Interface única (Put/Presign/Head/Get/List/Delete) implementada para local e S3-compatível,
+    com client interno separado do client de presign e normalização de 404.
+  expected_behavior:
+  - Mesma interface opera com backend local e S3-compatível, verificado por contrato.
+  - Objeto ausente retorna 'não encontrado' e não erro genérico.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'eap-object-store-abstraction (eapbuild): '
+  - 'UCM-022 (umcentavo_monorepo): '
+  - 'storage-abstraction-cleanup (astral_project): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: high
+  downstream_impact:
+  - FEAT-017
+  - FEAT-026
+  - FEAT-029
+  - FEAT-030
+  dependencies: []
+  tags: []
+- id: GAP-029
+  feature: FEAT-029
+  classification: INCOMPLETE
+  severity: medium
+  description: initiate → PUT direto do browser ao storage com URL pré-assinada → commit, com SHA-256
+    calculado no cliente, verificação de existência e idempotência por hash.
+  expected_behavior:
+  - Commit de upload com hash já existente não duplica objeto.
+  - PUT do browser ocorre direto no storage, sem tráfego do binário da API.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'eap-two-phase-upload (eapbuild): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact:
+  - FEAT-097
+  dependencies:
+  - FEAT-028
+  tags: []
+- id: GAP-030
+  feature: FEAT-030
+  classification: INCOMPLETE
+  severity: medium
+  description: Artefatos armazenados por hash, imutáveis, com área de quarentena até liberação e política
+    de multiplicidade de referências.
+  expected_behavior:
+  - 'Objeto é imutável: sobrescrever o mesmo hash é no-op.'
+  - Objeto em quarentena não é servido publicamente até liberação.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'eap-immutable-blob-quarantine (eapbuild): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies:
+  - FEAT-028
+  tags: []
+- id: GAP-031
+  feature: FEAT-031
+  classification: INCOMPLETE
+  severity: medium
+  description: Segredo de confirmação de operação destrutiva que nunca toca disco/banco, com TTL e mutex,
+    exposto uma única vez ao cliente.
+  expected_behavior:
+  - Token de confirmação é devolvido uma única vez e expira; não é persistido em disco nem banco.
+  - Uso concorrente do mesmo token resulta em um único sucesso.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'upload-reservation-token-memory-only (eapbuild): '
+  - 'eap-pending-op-ttl-store (eapbuild): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies: []
+  tags: []
+- id: GAP-035
+  feature: FEAT-035
+  classification: INCOMPLETE
+  severity: medium
+  description: Refresh CONCURRENTLY orquestrado por cron, com detecção de freshness e métrica de sucesso/falha
+    por view.
+  expected_behavior:
+  - Refresh agendado usa CONCURRENTLY e não bloqueia leitura.
+  - Falha de refresh emite métrica e mantém a view anterior.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'UCM-008 (umcentavo_monorepo): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies: []
+  tags: []
+- id: GAP-036
+  feature: FEAT-036
+  classification: INCOMPLETE
+  severity: medium
+  description: Advisory lock para múltiplas réplicas, transação por arquivo e integração com as migrations
+    embutidas existentes.
+  expected_behavior:
+  - Duas instâncias concorrentes não aplicam a mesma migration.
+  - Falha em um arquivo não deixa transação parcial aplicada.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'UCM-011 (umcentavo_monorepo): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies: []
+  tags: []
+- id: GAP-037
+  feature: FEAT-037
+  classification: INCOMPLETE
+  severity: medium
+  description: 'Envelope comum para integrações HTTP externas: timeout, retry único tipado para 429, circuit
+    breaker, métrica de saúde e calendário de indisponibilidade do provedor.'
+  expected_behavior:
+  - Provedor em falha consecutiva abre circuito e para de ser chamado.
+  - HTTP 429 do provedor respeita o backoff tipado.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'UCM-021 (umcentavo_monorepo): '
+  - 'httpx-transport (astral_project): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: high
+  downstream_impact:
+  - FEAT-050
+  dependencies: []
+  tags: []
+- id: GAP-038
+  feature: FEAT-038
+  classification: INCOMPLETE
+  severity: medium
+  description: Garantir que uma notificação seja emitida no máximo uma vez por evento, mesmo com retry
+    de worker ou requisição duplicada.
+  expected_behavior:
+  - Reentrega do mesmo evento não gera segunda notificação.
+  - Marcador de idempotência sobrevive a restart do worker.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'UCM-026 (umcentavo_monorepo): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies:
+  - FEAT-020
+  tags: []
+- id: GAP-039
+  feature: FEAT-039
+  classification: INCOMPLETE
+  severity: medium
+  description: Importar volumes grandes em streaming, detectar encoding, fazer upsert idempotente com
+    marcador de progresso e permitir reexecução segura.
+  expected_behavior:
+  - Importação reexecutada não duplica registros.
+  - Arquivo com encoding não-UTF8 é importado corretamente.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'UCM-009 (umcentavo_monorepo): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies: []
+  tags: []
+- id: GAP-040
+  feature: FEAT-040
+  classification: INCOMPLETE
+  severity: medium
+  description: Binário/comando de seed reexecutável, com UUIDs determinísticos em transação única e um
+    perfil de demonstração com papéis, planos e catálogos.
+  expected_behavior:
+  - Seed reexecutado não duplica registros nem altera IDs.
+  - Perfil de demonstração popula papéis, planos e catálogos em uma execução.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'eap-seeder-binary (eapbuild): '
+  - 'UCM-043 (umcentavo_monorepo): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: high
+  downstream_impact: []
+  dependencies: []
+  tags: []
+- id: GAP-050
+  feature: FEAT-050
+  classification: INCOMPLETE
+  severity: medium
+  description: Registrar providers por id, tentar em ordem configurável, excluir providers que não aceitam
+    PII, fazer retry por provider e devolver output + provider + consumo.
+  expected_behavior:
+  - Provider indisponível faz o orquestrador cair para o próximo da ordem.
+  - Requisição marcada com PII nunca é enviada a provider que não a aceita.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'llm-orchestrator (astral_project): '
+  - 'eap-ai-provider-abstraction (eapbuild): '
+  - 'UCM-029 (umcentavo_monorepo): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: high
+  downstream_impact:
+  - FEAT-051
+  - FEAT-053
+  - FEAT-054
+  - FEAT-055
+  - FEAT-056
+  dependencies:
+  - FEAT-037
+  tags: []
+- id: GAP-051
+  feature: FEAT-051
+  classification: INCOMPLETE
+  severity: medium
+  description: Expor Stream(ctx) por provider e no orquestrador, com retry apenas na abertura do stream
+    (nunca mid-stream) e protocolo de eventos token/done/error.
+  expected_behavior:
+  - Cliente recebe eventos SSE incrementais até o evento de conclusão.
+  - Erro no meio do stream não reenvia o texto já emitido.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'llm-streaming-sse (astral_project): '
+  - 'UCM-029 (umcentavo_monorepo): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: high
+  downstream_impact:
+  - FEAT-052
+  - FEAT-056
+  dependencies:
+  - FEAT-050
+  tags: []
+- id: GAP-052
+  feature: FEAT-052
+  classification: INCOMPLETE
+  severity: medium
+  description: Persistir sessões/mensagens, moderar entrada/saída, vincular sessão a um recurso e permitir
+    providers de contexto substituíveis.
+  expected_behavior:
+  - Sessão e mensagens persistem e são recuperáveis após reload.
+  - Conteúdo que viola a política é bloqueado antes de ser persistido.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'chat-sessions-moderation (astral_project): '
+  - 'chat-context-provider (astral_project): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies:
+  - FEAT-051
+  tags: []
+- id: GAP-053
+  feature: FEAT-053
+  classification: INCOMPLETE
+  severity: medium
+  description: Registrar tokens e custo estimado por requisição/usuário/feature, com agregação consultável
+    e métrica exposta.
+  expected_behavior:
+  - Cada chamada registra tokens e custo estimado associados a usuário e feature.
+  - Agregação por período é consultável.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'llm-cost-accounting (astral_project): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies:
+  - FEAT-050
+  tags: []
+- id: GAP-054
+  feature: FEAT-054
+  classification: INCOMPLETE
+  severity: medium
+  description: Resolver prompts/modelos/parâmetros por feature com cache em memória, override em banco
+    e recarga sem restart; espelha o painel de ENV config já existente.
+  expected_behavior:
+  - Alterar parâmetro de LLM no painel entra em vigor sem restart.
+  - Sem override em banco, o default do código é usado.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'llm-feature-config-manager (astral_project): '
+  - 'db-backed-system-config (astral_project): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies:
+  - FEAT-050
+  tags: []
+- id: GAP-055
+  feature: FEAT-055
+  classification: INCOMPLETE
+  severity: medium
+  description: Validar argumentos de tools contra o schema do handler (provado por reflection em teste)
+    e reexecutar o modelo quando a saída não é utilizável.
+  expected_behavior:
+  - Tool call com argumento inválido é rejeitada antes de executar o handler.
+  - Teste de paridade falha quando o schema da tool diverge do handler.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'eap-tool-use-validation (eapbuild): '
+  - 'eap-tools-schema-parity (eapbuild): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies:
+  - FEAT-050
+  tags: []
+- id: GAP-056
+  feature: FEAT-056
+  classification: INCOMPLETE
+  severity: medium
+  description: Envelopar o assistente com verificação de permissão, cota por usuário, trava de turno concorrente,
+    registro de tools e confirmação explícita do usuário antes de aplicar efeitos.
+  expected_behavior:
+  - Ação com efeito exige confirmação explícita do usuário antes de aplicar.
+  - Segunda requisição concorrente na mesma sessão é bloqueada pela trava de turno.
+  - Cota excedida retorna erro de limite, não erro genérico.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'UCM-014 (umcentavo_monorepo): '
+  - 'ai-chat-panel (eapbuild): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: high
+  downstream_impact: []
+  dependencies:
+  - FEAT-050
+  - FEAT-051
+  tags: []
+- id: GAP-060
+  feature: FEAT-060
+  classification: INCOMPLETE
+  severity: medium
+  description: Ampliar o pacote de métricas existente (HTTP, negócio, cache, pool DB, jobs, e-mail, segurança)
+    e materializar gauges derivados de SQL/Redis em job periódico.
+  expected_behavior:
+  - /metrics expõe as métricas de negócio e de infraestrutura declaradas no catálogo.
+  - Gauges derivados de SQL são atualizados pelo job periódico.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'UCM-001 (umcentavo_monorepo): '
+  - 'UCM-002 (umcentavo_monorepo): '
+  - 'prometheus-app-metrics (astral_project): '
+  - 'eap-prometheus-app-metrics (eapbuild): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: high
+  downstream_impact:
+  - FEAT-061
+  - FEAT-062
+  - FEAT-076
+  dependencies: []
+  tags: []
+- id: GAP-061
+  feature: FEAT-061
+  classification: INCOMPLETE
+  severity: medium
+  description: Dashboards e datasources versionados no repositório e montados por provisioning, sem cliques
+    no painel; embarcados no artefato de release.
+  expected_behavior:
+  - Subir a stack entrega dashboards já provisionados, sem passo manual no painel.
+  - Dashboard versionado é o mesmo embarcado no artefato de release.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'UCM-003 (umcentavo_monorepo): '
+  - 'eap-grafana-declarative (eapbuild): '
+  - 'prometheus-alerts-grafana (astral_project): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: high
+  downstream_impact: []
+  dependencies:
+  - FEAT-060
+  tags: []
+- id: GAP-062
+  feature: FEAT-062
+  classification: INCOMPLETE
+  severity: medium
+  description: Regras Prometheus organizadas em critical/warning/info, com expressões de SLO e regras
+    relativas a baseline, além de inibição entre níveis.
+  expected_behavior:
+  - Rules de severidade crítica e warning são carregadas pelo Prometheus.
+  - Regra de severidade inferior é inibida quando a superior dispara.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'UCM-004 (umcentavo_monorepo): '
+  - 'prometheus-alerts-grafana (astral_project): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: high
+  downstream_impact:
+  - FEAT-063
+  - FEAT-064
+  dependencies:
+  - FEAT-060
+  tags: []
+- id: GAP-063
+  feature: FEAT-063
+  classification: INCOMPLETE
+  severity: medium
+  description: Alertmanager com receivers por severidade e endpoint no backend que recebe e registra alertas,
+    reaproveitando o canal de alerta já existente.
+  expected_behavior:
+  - Alerta crítico é entregue ao receiver configurado e registrado pelo backend.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'UCM-023 (umcentavo_monorepo): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies:
+  - FEAT-062
+  tags: []
+- id: GAP-064
+  feature: FEAT-064
+  classification: INCOMPLETE
+  severity: medium
+  description: Sondar endpoints públicos e expiração de certificado de fora, cobrindo o que o health monitor
+    interno não vê.
+  expected_behavior:
+  - Probe externo de HTTPS expõe sucesso e dias até expirar o certificado.
+  - Alerta dispara com certificado a menos de 7 dias do vencimento.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'UCM-005 (umcentavo_monorepo): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies:
+  - FEAT-062
+  tags: []
+- id: GAP-065
+  feature: FEAT-065
+  classification: INCOMPLETE
+  severity: medium
+  description: Gerar/propagar request id no middleware, ecoar no header de resposta e incluir em logs,
+    erros e métricas.
+  expected_behavior:
+  - Resposta HTTP ecoa X-Request-ID; logs da mesma request carregam o mesmo id.
+  - Cliente que envia id próprio tem o valor preservado.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'request-id-tracing (astral_project): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact:
+  - FEAT-066
+  dependencies: []
+  tags: []
+- id: GAP-066
+  feature: FEAT-066
+  classification: INCOMPLETE
+  severity: medium
+  description: Capturar erros e tracing do router no frontend com replay mascarado e erros no backend,
+    desligando completamente quando não configurado.
+  expected_behavior:
+  - Erro no backend aparece no Sentry quando DSN configurado.
+  - Sem DSN o app funciona normalmente e nenhum evento é enviado.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'sentry-integration (astral_project): '
+  - 'astral-fe-07 (astral_project): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies:
+  - FEAT-065
+  tags: []
+- id: GAP-067
+  feature: FEAT-067
+  classification: INCOMPLETE
+  severity: medium
+  description: Expor versão resolvida de ldflags com fallback para build info, injetar o SHA no bundle
+    do frontend e sinalizar divergência no painel admin.
+  expected_behavior:
+  - /version expõe SHA e data de build do binário.
+  - Painel admin sinaliza quando o SHA do frontend difere do backend.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'eap-version-endpoint (eapbuild): '
+  - 'UC-23 (umcentavo_monorepo): '
+  - 'build-badge-drift (eapbuild): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: high
+  downstream_impact: []
+  dependencies: []
+  tags: []
+- id: GAP-068
+  feature: FEAT-068
+  classification: INCOMPLETE
+  severity: medium
+  description: Complementar o binário de health com verificação paralela dentro da API, cacheando o relatório
+    para leitura barata por load balancer.
+  expected_behavior:
+  - Health in-process responde a partir de relatório cacheado, sem refazer todas as checagens por requisição.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'UCM-045 (umcentavo_monorepo): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies: []
+  tags: []
+- id: GAP-070
+  feature: FEAT-070
+  classification: INCOMPLETE
+  severity: medium
+  description: Separar lanes de teste (unit com -race, integração com tag, lint, build) com cancelamento
+    de concorrência e jobs reutilizáveis.
+  expected_behavior:
+  - CI executa unit com -race, integração por tags, lint e build como jobs distintos.
+  - Push em branch anterior cancela execução obsoleta.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'ci-full-gate (astral_project): '
+  - 'UCM-019 (umcentavo_monorepo): '
+  - 'eap-ci-workflow (eapbuild): '
+  - 'astral-fe-39 (astral_project): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: high
+  downstream_impact:
+  - FEAT-072
+  - FEAT-144
+  dependencies: []
+  tags: []
+- id: GAP-071
+  feature: FEAT-071
+  classification: INCOMPLETE
+  severity: medium
+  description: Subir Postgres efêmero, aplicar up, down e up novamente, assertar schema e validar round-trip
+    de backfill de dados.
+  expected_behavior:
+  - Suíte aplica up→down→up em Postgres efêmero e valida o schema final.
+  - Backfill é validado por round-trip de dados.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'eap-migrations-testcontainers (eapbuild): '
+  - 'UCM-035 (umcentavo_monorepo): '
+  - 'integration-harness-testcontainers (astral_project): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: high
+  downstream_impact:
+  - FEAT-129
+  dependencies: []
+  tags: []
+- id: GAP-072
+  feature: FEAT-072
+  classification: INCOMPLETE
+  severity: medium
+  description: Artefato versionado por SHA, ativação atômica por symlink/releases e rollback automático
+    disparado por falha de health check, revertendo também a configuração de proxy.
+  expected_behavior:
+  - Release é ativada atomicamente e a anterior permanece disponível para rollback.
+  - Health check falho dispara rollback automático para a release anterior.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'eap-native-deploy-rotate (eapbuild): '
+  - 'immutable-release-deploy (astral_project): '
+  - 'UCM-017 (umcentavo_monorepo): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: high
+  downstream_impact:
+  - FEAT-073
+  dependencies:
+  - FEAT-070
+  tags: []
+- id: GAP-073
+  feature: FEAT-073
+  classification: INCOMPLETE
+  severity: medium
+  description: Provisionar usuário, diretórios, units, banco, firewall e serviços de ops (MinIO/pgAdmin/Prometheus/Grafana)
+    de forma idempotente, tolerando host parcialmente provisionado.
+  expected_behavior:
+  - Reexecutar o provisionamento em host já provisionado não falha nem duplica recursos.
+  - Host sem um serviço opcional não aborta o provisionamento inteiro.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'eap-provision-idempotent (eapbuild): '
+  - 'eap-provision-via-ci (eapbuild): '
+  - 'UCM-018 (umcentavo_monorepo): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: high
+  downstream_impact: []
+  dependencies:
+  - FEAT-072
+  tags: []
+- id: GAP-074
+  feature: FEAT-074
+  classification: INCOMPLETE
+  severity: medium
+  description: Units por serviço com hardening e dependências explícitas; crontab versionado com justificativa
+    por linha e logs separados.
+  expected_behavior:
+  - Cada serviço tem unit com hardening e dependência explícita.
+  - Crontab versionado cobre backup, monitor e limpeza com logs separados.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'eap-systemd-hardening (eapbuild): '
+  - 'eap-ops-crontab-as-code (eapbuild): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies: []
+  tags: []
+- id: GAP-075
+  feature: FEAT-075
+  classification: INCOMPLETE
+  severity: medium
+  description: Retenção em camadas (diária/semanal/mensal) com verificação de integridade e espelhamento
+    remoto opcional.
+  expected_behavior:
+  - Backup gera arquivo verificável e aplica retenção diária/semanal/mensal.
+  - Com destino remoto configurado, o arquivo é espelhado fora do host.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'eap-backup-retention-mirror (eapbuild): '
+  - 'UCM-044 (umcentavo_monorepo): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: high
+  downstream_impact: []
+  dependencies: []
+  tags: []
+- id: GAP-076
+  feature: FEAT-076
+  classification: INCOMPLETE
+  severity: medium
+  description: docker-compose de desenvolvimento com emuladores de serviços externos, exporters de métrica,
+    captura de e-mail e pgAdmin já apontado ao banco.
+  expected_behavior:
+  - docker compose up entrega e-mail capturado localmente, exporters e pgAdmin já apontado ao banco.
+  - Emulador de serviço externo substitui a integração real em dev/e2e.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'UCM-038 (umcentavo_monorepo): '
+  - 'eap-mailhog-dev-trap (eapbuild): '
+  - 'UCM-015 (umcentavo_monorepo): '
+  - 'eap-pgadmin-containerized (eapbuild): '
+  - 'UC-38 (umcentavo_monorepo): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: high
+  downstream_impact: []
+  dependencies:
+  - FEAT-060
+  tags: []
+- id: GAP-077
+  feature: FEAT-077
+  classification: INCOMPLETE
+  severity: medium
+  description: Permitir rodar a suíte e o app em ambientes sem Docker usando Postgres e Redis embutidos/no
+    processo.
+  expected_behavior:
+  - Suíte roda sem Docker instalado.
+  - App sobe localmente sem container de Postgres/Redis.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'UCM-034 (umcentavo_monorepo): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies: []
+  tags: []
+- id: GAP-078
+  feature: FEAT-078
+  classification: INCOMPLETE
+  severity: medium
+  description: Testar os scripts de deploy/backup/health com stubs de comandos externos, cobrindo caminhos
+    de falha sem tocar o host real.
+  expected_behavior:
+  - Script de deploy/backup é executado em teste com stubs e cobre o caminho de falha.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'UCM-033 (umcentavo_monorepo): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies: []
+  tags: []
+- id: GAP-080
+  feature: FEAT-080
+  classification: INCOMPLETE
+  severity: medium
+  description: Tokens semânticos (superfície/texto/status/acento, escala tipográfica, espaçamento, raio,
+    sombra, focus ring) em um arquivo único com par de temas e utilidades, substituindo o theming por
+    brand-kit runtime.
+  expected_behavior:
+  - Trocar o tema altera cores via tokens, sem hex literal nos componentes.
+  - Existe par claro/escuro para todos os tokens semânticos obrigatórios.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'UC-10 (umcentavo_monorepo): '
+  - 'UC-45 (umcentavo_monorepo): '
+  - 'design-tokens (eapbuild): '
+  - 'astral-fe-01 (astral_project): '
+  - 'marketing-product-token-split (eapbuild): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: high
+  downstream_impact:
+  - FEAT-081
+  - FEAT-082
+  - FEAT-086
+  - FEAT-092
+  - FEAT-096
+  dependencies: []
+  tags: []
+- id: GAP-081
+  feature: FEAT-081
+  classification: INCOMPLETE
+  severity: medium
+  description: 'Script que falha o build quando aparecem hex literal, token aposentado ou padrão proibido
+    (ex.: role=button em div) nos componentes.'
+  expected_behavior:
+  - Script falha ao encontrar hex literal ou token aposentado em componente.
+  - Script é executado no CI.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'token-lint-script (eapbuild): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies:
+  - FEAT-080
+  tags: []
+- id: GAP-082
+  feature: FEAT-082
+  classification: INCOMPLETE
+  severity: medium
+  description: 'Documento canônico de princípios, mapa token→runtime, registro de componentes compartilhados,
+    checklist WCAG e fronteiras explícitas (''o que NÃO faz parte''), tratado como especificação: divergência
+    entre código e doc é bug.'
+  expected_behavior:
+  - Documento lista fronteiras explícitas e registry de componentes.
+  - Divergência código↔doc é tratada como bug no processo de revisão.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'design-system-doc (eapbuild): '
+  - 'astral-fe-11 (astral_project): '
+  - 'eap-frontend-design-tokens (eapbuild): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: high
+  downstream_impact: []
+  dependencies:
+  - FEAT-080
+  tags: []
+- id: GAP-083
+  feature: FEAT-083
+  classification: INCOMPLETE
+  severity: medium
+  description: 'Piso global de a11y: skip link, main focável, foco gerenciado na troca de rota, aria-current
+    na navegação, live regions para anúncios e respeito a prefers-reduced-motion.'
+  expected_behavior:
+  - Primeiro Tab alcança link de pular para conteúdo.
+  - Troca de rota move o foco para o main e anuncia o título.
+  - prefers-reduced-motion desliga animações não essenciais.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'a11y-layer (eapbuild): '
+  - 'eap-a11y-shell (eapbuild): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact:
+  - FEAT-085
+  dependencies: []
+  tags: []
+- id: GAP-085
+  feature: FEAT-085
+  classification: INCOMPLETE
+  severity: medium
+  description: Conjunto de primitivas com foco preso, inert/scroll lock, navegação por teclado e retorno
+    de foco, substituindo padrões ad-hoc.
+  expected_behavior:
+  - Drawer prende o foco, bloqueia scroll do body e devolve o foco ao fechar.
+  - Combobox navega por teclado com anúncio ARIA correto.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'astral-fe-08 (astral_project): '
+  - 'astral-fe-25 (astral_project): '
+  - 'astral-fe-43 (astral_project): '
+  - 'astral-fe-21 (astral_project): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact:
+  - FEAT-123
+  dependencies:
+  - FEAT-083
+  tags: []
+- id: GAP-086
+  feature: FEAT-086
+  classification: INCOMPLETE
+  severity: medium
+  description: Componente genérico de tabela com colunas, ordenação, paginação, skeleton, vazio e a11y,
+    com redimensionar/reordenar/ocultar persistidos por usuário.
+  expected_behavior:
+  - Tabela cobre ordenação, paginação, loading, vazio e erro com a11y.
+  - Estado de colunas persiste por usuário entre visitas.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'data-table-preferences (eapbuild): '
+  - 'UC-14 (umcentavo_monorepo): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: high
+  downstream_impact: []
+  dependencies:
+  - FEAT-080
+  tags: []
+- id: GAP-087
+  feature: FEAT-087
+  classification: INCOMPLETE
+  severity: medium
+  description: Erro de API tipado (ApiError/código) consumido por um único handler, com refresh de 401
+    em voo único, retry transparente e download binário.
+  expected_behavior:
+  - 401 dispara um único refresh mesmo com N requisições concorrentes.
+  - Erro de API é sempre consumido por um tipo único com código.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'UC-15 (umcentavo_monorepo): '
+  - 'api-client-hardening (eapbuild): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: high
+  downstream_impact: []
+  dependencies: []
+  tags: []
+- id: GAP-088
+  feature: FEAT-088
+  classification: INCOMPLETE
+  severity: medium
+  description: Cachear a última resposta válida de flags, tolerar falha de rede e nunca bloquear a renderização
+    por ausência de resposta.
+  expected_behavior:
+  - Falha ao buscar flags não bloqueia a renderização e reusa o último resultado válido.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'astral-fe-10 (astral_project): '
+  - 'UC-31 (umcentavo_monorepo): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: high
+  downstream_impact:
+  - FEAT-089
+  - FEAT-094
+  dependencies: []
+  tags: []
+- id: GAP-089
+  feature: FEAT-089
+  classification: INCOMPLETE
+  severity: medium
+  description: Guard único que resolve auth, papel e entitlement a partir de route.meta, aguardando sessão
+    pronta e evitando checagens ad-hoc por view.
+  expected_behavior:
+  - Rota protegida redireciona corretamente conforme auth/papel/entitlement do meta.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'router-guards-contract (eapbuild): '
+  - 'astral-fe-41 (astral_project): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: high
+  downstream_impact:
+  - FEAT-093
+  dependencies:
+  - FEAT-088
+  tags: []
+- id: GAP-090
+  feature: FEAT-090
+  classification: INCOMPLETE
+  severity: medium
+  description: Prerender das rotas de marketing, meta/OG/JSON-LD por rota e script anti-FOUC de tema,
+    mantendo fallback SPA neutro.
+  expected_behavior:
+  - HTML entregue para rotas públicas contém conteúdo e meta tags sem depender de JS.
+  - OG/JSON-LD corretos por rota.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'vite-ssg-prerender (eapbuild): '
+  - 'astral-fe-15 (astral_project): '
+  - 'astral-fe-06 (astral_project): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: high
+  downstream_impact: []
+  dependencies: []
+  tags: []
+- id: GAP-091
+  feature: FEAT-091
+  classification: INCOMPLETE
+  severity: medium
+  description: Vite configurado com chunking manual, injeção do SHA do commit, thresholds de cobertura
+    e exclusão dos artefatos de dev/teste do bundle de produção.
+  expected_behavior:
+  - Build de produção não inclui artefatos de dev/teste.
+  - SHA do commit aparece no bundle e nos assets.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'UC-24 (umcentavo_monorepo): '
+  - 'astral-fe-18 (astral_project): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: high
+  downstream_impact: []
+  dependencies: []
+  tags: []
+- id: GAP-092
+  feature: FEAT-092
+  classification: INCOMPLETE
+  severity: medium
+  description: Componentes padronizados de badge com canais semânticos, estado vazio e cartão de dado,
+    evitando variações locais por view.
+  expected_behavior:
+  - Views usam as primitivas em vez de variações locais de badge/vazio/cartão.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'shell-primitives (eapbuild): '
+  - 'astral-fe-22 (astral_project): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: high
+  downstream_impact: []
+  dependencies:
+  - FEAT-080
+  tags: []
+- id: GAP-093
+  feature: FEAT-093
+  classification: INCOMPLETE
+  severity: medium
+  description: Abstração única que decide se o usuário pode criar/usar um recurso com base em assinatura
+    ativa ou saldo de créditos, com UI de gate consistente.
+  expected_behavior:
+  - Usuário sem assinatura e sem saldo não consegue iniciar a ação; com qualquer um dos dois, consegue.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'subscription-entitlement-gate (eapbuild): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies:
+  - FEAT-089
+  tags: []
+- id: GAP-094
+  feature: FEAT-094
+  classification: INCOMPLETE
+  severity: medium
+  description: Config data-driven da sidebar/menus filtrada por role e flags, em vez de condicionais espalhados
+    nas views.
+  expected_behavior:
+  - Item de navegação restrito some para papel sem permissão e com flag desligada.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'nav-config-declarative (eapbuild): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies:
+  - FEAT-088
+  tags: []
+- id: GAP-095
+  feature: FEAT-095
+  classification: INCOMPLETE
+  severity: medium
+  description: Utilidades únicas de formatação com locale fixo e proteção contra timezone do cliente.
+  expected_behavior:
+  - Valor monetário e data são formatados de forma idêntica em qualquer timezone do cliente.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'astral-fe-28 (astral_project): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies: []
+  tags: []
+- id: GAP-096
+  feature: FEAT-096
+  classification: INCOMPLETE
+  severity: medium
+  description: Exportar a paleta do design system para consumidores JS e fornecer primitivas SVG (donut,
+    barras, séries) sem biblioteca pesada.
+  expected_behavior:
+  - Gráficos usam a paleta exportada dos tokens; trocar tema atualiza as cores.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'UC-41 (umcentavo_monorepo): '
+  - 'astral-fe-24 (astral_project): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: high
+  downstream_impact: []
+  dependencies:
+  - FEAT-080
+  tags: []
+- id: GAP-097
+  feature: FEAT-097
+  classification: INCOMPLETE
+  severity: medium
+  description: Fluxo UI de hash → initiate → PUT com progresso/abort → commit, integrado à abstração de
+    storage.
+  expected_behavior:
+  - Upload grande mostra progresso, pode ser cancelado e não passa pelo binário da API.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'upload-pipeline (eapbuild): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies:
+  - FEAT-029
+  tags: []
+- id: GAP-101
+  feature: FEAT-101
+  classification: INCOMPLETE
+  severity: medium
+  description: Rota pública protegida por token de compartilhamento, com contexto de leitor somente-leitura
+    separado da identidade autenticada.
+  expected_behavior:
+  - Token válido dá acesso de leitura à página sem sessão autenticada.
+  - Token não concede escrita nem acesso a outros recursos.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'public-share-viewer (eapbuild): '
+  - 'eap-viewer-context (eapbuild): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies:
+  - FEAT-015
+  tags: []
+- id: GAP-103
+  feature: FEAT-103
+  classification: DOC_GAP
+  severity: low
+  description: A camada Dexie/IndexedDB existe no repositório mas nenhum consumidor a usa; wirear leitura
+    offline ou remover o artefato.
+  expected_behavior:
+  - Ou existe leitura offline funcional consumindo IndexedDB, ou o artefato é removido do repositório.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'dexie-offline-dead (blueprint): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: low
+  downstream_impact: []
+  dependencies: []
+  tags: []
+- id: GAP-110
+  feature: FEAT-110
+  classification: INCOMPLETE
+  severity: medium
+  description: Config Playwright na raiz com workers=1 sobre banco compartilhado, helpers de login/registro
+    via API, transplant de cookies para o browser, e-mails únicos por execução e seed SQL para o que a
+    API não expressa.
+  expected_behavior:
+  - Suíte roda contra a stack real com workers=1 e passa em execução limpa.
+  - Helper de login via API injeta cookies no contexto do browser e o teste segue autenticado.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'e2e-playwright-harness (eapbuild): '
+  - 'e2e-helpers-seed (eapbuild): '
+  - 'eap-playwright-multi-spec (eapbuild): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact:
+  - FEAT-111
+  - FEAT-118
+  - FEAT-120
+  dependencies: []
+  tags: []
+- id: GAP-111
+  feature: FEAT-111
+  classification: INCOMPLETE
+  severity: medium
+  description: Snapshots fullPage das telas públicas com maxDiffPixelRatio explícito, baselines versionadas
+    e espera de fontes antes da captura.
+  expected_behavior:
+  - Alterar o layout público faz o snapshot falhar acima da tolerância declarada.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'e2e-visual-regression (eapbuild): '
+  - 'eap-visual-snapshots (eapbuild): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact:
+  - FEAT-112
+  dependencies:
+  - FEAT-110
+  tags: []
+- id: GAP-112
+  feature: FEAT-112
+  classification: INCOMPLETE
+  severity: medium
+  description: Comparar byte a byte dois diretórios de screenshot e falhar quando divergem, provando que
+    o baseline é reproduzível.
+  expected_behavior:
+  - Duas execuções consecutivas produzem screenshots idênticos byte a byte, ou a divergência é reportada.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'UC-05 (umcentavo_monorepo): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies:
+  - FEAT-111
+  tags: []
+- id: GAP-113
+  feature: FEAT-113
+  classification: INCOMPLETE
+  severity: medium
+  description: YAML declarando por tela rota, componente, papel, estados implementados e evidência; nenhuma
+    ferramenta downstream hard-coda lista de rotas.
+  expected_behavior:
+  - Editar o catálogo muda o que é capturado sem alterar código das ferramentas.
+  - Rota inexistente no catálogo falha cedo, sem degradar silenciosamente.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'UC-02 (umcentavo_monorepo): '
+  - 'astral-fe-13 (astral_project): '
+  - 'UC-22 (umcentavo_monorepo): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: high
+  downstream_impact:
+  - FEAT-114
+  - FEAT-116
+  - FEAT-142
+  dependencies: []
+  tags: []
+- id: GAP-114
+  feature: FEAT-114
+  classification: INCOMPLETE
+  severity: medium
+  description: Congelar relógio/locale/TZ/motion/fontes, varrer a matriz do catálogo e só gravar o PNG
+    quando as asserções de render passam, registrando falhas e caveats.
+  expected_behavior:
+  - Tela que renderiza shell vazio não produz PNG aprovado.
+  - Captura é reproduzível com relógio/locale/fonte congelados.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'UC-01 (umcentavo_monorepo): '
+  - 'astral-fe-02 (astral_project): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: high
+  downstream_impact:
+  - FEAT-115
+  - FEAT-117
+  - FEAT-122
+  dependencies:
+  - FEAT-113
+  tags: []
+- id: GAP-115
+  feature: FEAT-115
+  classification: INCOMPLETE
+  severity: medium
+  description: Injetar auditoria em cada tela×estado×viewport, coletando contraste efetivo, alvo mínimo,
+    overflow e texto clipado, com severidade e seletor.
+  expected_behavior:
+  - Violação de contraste/alvo/overflow aparece com norma WCAG, valor medido e seletor.
+  - Auditoria e screenshot referem-se à mesma página.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'UC-03 (umcentavo_monorepo): '
+  - 'astral-fe-03 (astral_project): '
+  - 'UCM-007 (umcentavo_monorepo): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: high
+  downstream_impact:
+  - FEAT-117
+  - FEAT-130
+  dependencies:
+  - FEAT-114
+  tags: []
+- id: GAP-116
+  feature: FEAT-116
+  classification: INCOMPLETE
+  severity: medium
+  description: Interceptar a API com fixtures fixas, controlar estado (default/loading/empty/error) antes
+    da primeira navegação e reportar todo endpoint que caiu no handler default.
+  expected_behavior:
+  - Endpoint sem fixture é reportado como não coberto, não silenciado.
+  - Estados loading/empty/error são selecionáveis por contexto.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'UC-04 (umcentavo_monorepo): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies:
+  - FEAT-113
+  tags: []
+- id: GAP-117
+  feature: FEAT-117
+  classification: INCOMPLETE
+  severity: medium
+  description: Consolidar captura, auditoria, determinismo, mocks e findings estruturais em um JSON único
+    consumível por agentes e por pipeline.
+  expected_behavior:
+  - Um único JSON consolida captura, auditoria, determinismo e findings estruturais.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'UC-06 (umcentavo_monorepo): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies:
+  - FEAT-114
+  - FEAT-115
+  tags: []
+- id: GAP-118
+  feature: FEAT-118
+  classification: INCOMPLETE
+  severity: medium
+  description: Percorrer as rotas por papel (visitante/usuário/operador/admin) contra a stack real, gravando
+    vídeo e agregando erros de console, pageerror, HTTP≥400 e telas em branco em JSON por papel.
+  expected_behavior:
+  - Cada papel produz relatório próprio com erros de console, pageerror, HTTP≥400 e telas em branco.
+  - 'Allowlist explícita cobre falhas esperadas (ex.: 401 anônimo).'
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'astral-fe-05 (astral_project): '
+  - 'UC-07 (umcentavo_monorepo): '
+  - 'UCM-006 (umcentavo_monorepo): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: high
+  downstream_impact:
+  - FEAT-119
+  dependencies:
+  - FEAT-110
+  tags: []
+- id: GAP-119
+  feature: FEAT-119
+  classification: INCOMPLETE
+  severity: medium
+  description: Definir categorias estáveis (console/request/http/empty/missing/action/permissão) e manter
+    um registro versionado de falsos positivos por ferramenta para não reprocessar ruído.
+  expected_behavior:
+  - Cada achado tem categoria estável e severidade.
+  - Falso positivo aceito é registrado e não volta a ser reportado.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'UC-08 (umcentavo_monorepo): '
+  - 'UC-21 (umcentavo_monorepo): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies:
+  - FEAT-118
+  tags: []
+- id: GAP-120
+  feature: FEAT-120
+  classification: INCOMPLETE
+  severity: medium
+  description: globalSetup que reprovisiona usuários, papéis e planos de teste e reseta contadores de
+    rate limit, tornando a suíte reexecutável.
+  expected_behavior:
+  - Suíte limpa roda dois dias seguidos sem intervenção manual.
+  - Contadores de rate limit são resetados antes dos cenários de auth.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'UC-16 (umcentavo_monorepo): '
+  - 'UC-19 (umcentavo_monorepo): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact:
+  - FEAT-121
+  dependencies:
+  - FEAT-110
+  tags: []
+- id: GAP-121
+  feature: FEAT-121
+  classification: INCOMPLETE
+  severity: medium
+  description: Assertar efeitos de escrita diretamente no Postgres, cobrindo o que a resposta HTTP não
+    prova.
+  expected_behavior:
+  - Escrita de um fluxo é comprovada por consulta direta ao banco.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'UC-27 (umcentavo_monorepo): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies:
+  - FEAT-120
+  tags: []
+- id: GAP-122
+  feature: FEAT-122
+  classification: INCOMPLETE
+  severity: medium
+  description: Medir overflow, breakpoints e alvos de toque em viewports móveis, e cobrir dark mode (default,
+    classe no html, persistência).
+  expected_behavior:
+  - Overflow horizontal e alvo de toque são verificados em viewport móvel.
+  - Dark mode é verificado em default, classe no html e persistência.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'UC-18 (umcentavo_monorepo): '
+  - 'UC-44 (umcentavo_monorepo): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies:
+  - FEAT-114
+  tags: []
+- id: GAP-123
+  feature: FEAT-123
+  classification: INCOMPLETE
+  severity: medium
+  description: Testar navegação por teclado e papéis ARIA dos componentes compostos (tabs, drawer, combobox,
+    tabela).
+  expected_behavior:
+  - Widgets compostos respondem a teclado conforme papéis ARIA declarados.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'e2e-tab-keyboard-a11y (eapbuild): '
+  - 'e2e-rbac-auth-specs (eapbuild): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies:
+  - FEAT-085
+  tags: []
+- id: GAP-124
+  feature: FEAT-124
+  classification: INCOMPLETE
+  severity: medium
+  description: Padrão nomeado de testid documentado e aplicado, evitando acoplamento a classes/estrutura
+    nos testes.
+  expected_behavior:
+  - Componentes e testes referenciam os mesmos data-testid documentados.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'testid-convention (eapbuild): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies: []
+  tags: []
+- id: GAP-125
+  feature: FEAT-125
+  classification: INCOMPLETE
+  severity: medium
+  description: Exercitar o app HTTP in-process sem infra externa, com uma suíte de fakes in-memory para
+    repositórios e fronteiras externas.
+  expected_behavior:
+  - Suíte HTTP roda sem Postgres/Redis externos usando fakes.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'e2e-inprocess-harness (astral_project): '
+  - 'testutil-fakes (astral_project): '
+  - 'eap-narrow-interfaces (eapbuild): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: high
+  downstream_impact: []
+  dependencies: []
+  tags: []
+- id: GAP-126
+  feature: FEAT-126
+  classification: INCOMPLETE
+  severity: medium
+  description: Comparar saídas determinísticas contra baselines versionadas com tolerância explícita e
+    bloqueio de regeneração acidental.
+  expected_behavior:
+  - Mudança numérica dentro da tolerância passa; regeneração não autorizada falha o teste.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'golden-harness (astral_project): '
+  - 'eap-snapshot-regression (eapbuild): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: high
+  downstream_impact: []
+  dependencies: []
+  tags: []
+- id: GAP-127
+  feature: FEAT-127
+  classification: INCOMPLETE
+  severity: medium
+  description: Garantir que o teste chama o caminho de produção (não uma cópia) e falha quando a guarda
+    é removida, provando que o teste guarda algo.
+  expected_behavior:
+  - Remover a guarda de produção faz o teste falhar.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'eap-guard-test-discipline (eapbuild): '
+  - 'UCM-040 (umcentavo_monorepo): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: high
+  downstream_impact: []
+  dependencies: []
+  tags: []
+- id: GAP-128
+  feature: FEAT-128
+  classification: INCOMPLETE
+  severity: medium
+  description: Teste que falha quando o texto de prompt ou a versão de layout muda sem bump da chave de
+    cache correspondente.
+  expected_behavior:
+  - Alterar texto de prompt sem bump de versão falha o gate.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'prompt-version-hash-gate (astral_project): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies:
+  - FEAT-024
+  tags: []
+- id: GAP-129
+  feature: FEAT-129
+  classification: INCOMPLETE
+  severity: medium
+  description: Executar EXPLAIN de queries exportadas/relatórios contra o schema real, pegando SQL quebrado
+    fora do caminho tipado.
+  expected_behavior:
+  - Query exportada inválida contra o schema real é detectada.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'eap-sql-explain-test (eapbuild): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies:
+  - FEAT-071
+  tags: []
+- id: GAP-130
+  feature: FEAT-130
+  classification: INCOMPLETE
+  severity: medium
+  description: Arquivo repo-level declarando orçamentos de qualidade (complexidade, tamanho, contraste,
+    densidade) verificado no CI, em vez de regra só em prosa.
+  expected_behavior:
+  - Violação de orçamento declarado falha o CI.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'UC-29 (umcentavo_monorepo): '
+  - 'UCM-049 (umcentavo_monorepo): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies:
+  - FEAT-115
+  tags: []
+- id: GAP-131
+  feature: FEAT-131
+  classification: INCOMPLETE
+  severity: medium
+  description: Combinar unused/unparam/deadcode no Go com knip/depcheck/oxlint no frontend como alvos
+    de Makefile e lanes de CI.
+  expected_behavior:
+  - Símbolo/arquivo/dependência não usada é detectado por alvo de Makefile e por lane de CI.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'eap-deadcode-tooling (eapbuild): '
+  - 'UC-12 (umcentavo_monorepo): '
+  - 'UC-42 (umcentavo_monorepo): '
+  - 'UC-11 (umcentavo_monorepo): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: high
+  downstream_impact: []
+  dependencies: []
+  tags: []
+- id: GAP-132
+  feature: FEAT-132
+  classification: INCOMPLETE
+  severity: medium
+  description: Config de lint v2 com regras ativas e cada exceção acompanhada de justificativa, em vez
+    de desabilitar por padrão.
+  expected_behavior:
+  - Exceção de lint sem justificativa é rejeitada na revisão.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'eap-golangci-hardened (eapbuild): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies: []
+  tags: []
+- id: GAP-133
+  feature: FEAT-133
+  classification: INCOMPLETE
+  severity: medium
+  description: Vitest com happy-dom, setup polyfill, exclusão de e2e e thresholds de cobertura, padronizando
+    smoke tests de invariantes.
+  expected_behavior:
+  - Unit tests do frontend rodam com thresholds de cobertura e excluem e2e.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'astral-fe-38 (astral_project): '
+  - 'vitest-harness (eapbuild): '
+  - 'smoke-tests-convention (eapbuild): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: high
+  downstream_impact: []
+  dependencies: []
+  tags: []
+- id: GAP-140
+  feature: FEAT-140
+  classification: INCOMPLETE
+  severity: medium
+  description: Decisões arquiteturais registradas como ADRs versionados, com contrato vivo e critérios
+    explícitos que obrigam a reabrir a decisão.
+  expected_behavior:
+  - Decisão arquitetural nova é registrada como ADR com critério de reabertura.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'UCM-047 (umcentavo_monorepo): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies: []
+  tags: []
+- id: GAP-141
+  feature: FEAT-141
+  classification: INCOMPLETE
+  severity: medium
+  description: Documento canônico do fluxo assíncrono/pipeline que deve ser atualizado no mesmo commit
+    da mudança de contrato.
+  expected_behavior:
+  - Mudança de contrato do pipeline altera o documento no mesmo commit.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'eap-pipeline-living-doc (eapbuild): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies:
+  - FEAT-020
+  tags: []
+- id: GAP-142
+  feature: FEAT-142
+  classification: INCOMPLETE
+  severity: medium
+  description: Inventário de telas e estados gerado do catálogo, com seção explícita de lacunas conhecidas
+    em vez de silêncio.
+  expected_behavior:
+  - Inventário de telas é gerado do catálogo e declara lacunas conhecidas.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'UC-22 (umcentavo_monorepo): '
+  - 'astral-fe-13 (astral_project): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: high
+  downstream_impact: []
+  dependencies:
+  - FEAT-113
+  tags: []
+- id: GAP-143
+  feature: FEAT-143
+  classification: INCOMPLETE
+  severity: medium
+  description: Manter planos, revisões e checklists versionados no repositório, com regra de que o artefato
+    de revisão precede a implementação.
+  expected_behavior:
+  - Plano/revisão da mudança existe versionado antes do código.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'eap-review-pipeline-artifacts (eapbuild): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies: []
+  tags: []
+- id: GAP-144
+  feature: FEAT-144
+  classification: INCOMPLETE
+  severity: medium
+  description: Centralizar dev, build, test, lint, deadcode, e2e, seed, bench e security-scan em alvos
+    do Makefile, com agregados usados pelo CI.
+  expected_behavior:
+  - make test/lint/e2e/deadcode executam os mesmos alvos usados pelo CI.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'eap-makefile-entrypoint (eapbuild): '
+  - 'UC-25 (umcentavo_monorepo): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: high
+  downstream_impact: []
+  dependencies:
+  - FEAT-070
+  tags: []
+- id: GAP-145
+  feature: FEAT-145
+  classification: INCOMPLETE
+  severity: medium
+  description: Lefthook com pre-commit rápido e pre-push executando a suíte relevante, documentando o
+    orçamento e rodando em paralelo.
+  expected_behavior:
+  - Pre-commit termina dentro do orçamento declarado.
+  - Pre-push executa a suíte relevante em paralelo.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'UCM-037 (umcentavo_monorepo): '
+  - 'eap-lefthook (eapbuild): '
+  - 'lefthook-hooks (eapbuild): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: high
+  downstream_impact: []
+  dependencies: []
+  tags: []
+- id: GAP-146
+  feature: FEAT-146
+  classification: INCOMPLETE
+  severity: medium
+  description: Permitir bypass local de auth/créditos/pagamento para desenvolvimento, com guarda que impede
+    ativação em produção.
+  expected_behavior:
+  - Bypass funciona em dev e é recusado quando ENV=production.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'dev-bypass-flags (astral_project): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies:
+  - FEAT-005
+  tags: []
+- id: GAP-147
+  feature: FEAT-147
+  classification: INCOMPLETE
+  severity: medium
+  description: Centralizar leitura de env com defaults, aliases retrocompatíveis e clamp de valores fora
+    de faixa, eliminando parsing ad-hoc.
+  expected_behavior:
+  - Variável ausente usa default declarado; valor fora de faixa é clampado.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'eap-config-env-struct (eapbuild): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact:
+  - FEAT-148
+  dependencies: []
+  tags: []
+- id: GAP-148
+  feature: FEAT-148
+  classification: INCOMPLETE
+  severity: medium
+  description: Trocar provider/credencial em runtime de forma atômica e segura para concorrência, sem
+    restart, a partir de override em painel.
+  expected_behavior:
+  - Alterar credencial/provider no painel aplica sem restart e sem corrida com requests em voo.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'runtime-hot-swap (astral_project): '
+  - 'db-backed-system-config (astral_project): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies:
+  - FEAT-147
+  tags: []
+- id: GAP-149
+  feature: FEAT-149
+  classification: INCOMPLETE
+  severity: medium
+  description: Padrão para shipar código pronto desligado por flag, com plano documentado de ativação
+    e limpeza, evitando meio-caminho indetectável.
+  expected_behavior:
+  - Subsistema desligado não aparece para o usuário, mas existe plano de ativação versionado.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'eap-dormant-subsystem-flag (eapbuild): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies: []
+  tags: []
+- id: GAP-150
+  feature: FEAT-150
+  classification: INCOMPLETE
+  severity: medium
+  description: Todo item adiado registra motivo, repro e gatilho de reabertura, em arquivo curado em vez
+    de backlog informal.
+  expected_behavior:
+  - Item adiado tem motivo, repro e gatilho de reabertura registrados.
+  observed_behavior: Não existe implementação equivalente no blueprint.
+  evidence:
+  - 'UCM-042 (umcentavo_monorepo): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies: []
+  tags: []
+- id: GAP-018
+  feature: FEAT-018
+  classification: INCOMPLETE
+  severity: medium
+  description: Encerrar HTTP e workers com deadline, esperando goroutines de fundo, para permitir restart
+    de serviço sem requisição perdida.
+  expected_behavior:
+  - SIGTERM encerra o servidor aguardando requests em voo dentro do deadline.
+  - Workers/goroutines de fundo param de forma ordenada e o processo sai com código 0.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'graceful-shutdown (blueprint): '
+  - 'graceful-lifecycle-ctx (astral_project): '
+  - 'asynq-observability (astral_project): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies: []
+  tags: []
+- id: GAP-019
+  feature: FEAT-019
+  classification: INCOMPLETE
+  severity: medium
+  description: Erros de domínio sentinela convertidos em respostas HTTP por um único ErrorHandler; handlers
+    param de montar mapas de erro inline.
+  expected_behavior:
+  - Handler que retorna erro de domínio sentinela produz o status HTTP correspondente sem montar mapa
+    inline.
+  - Erro inesperado não vaza stack/segredo na resposta.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'error-handling (blueprint): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: low
+  downstream_impact: []
+  dependencies: []
+  tags: []
+- id: GAP-032
+  feature: FEAT-032
+  classification: INCORRECT
+  severity: high
+  description: Emitir CSP (report-only primeiro, depois enforce) cobrindo o frontend real, em vez de depender
+    de configuração externa inexistente.
+  expected_behavior:
+  - Resposta HTTP inclui CSP; endpoints e assets reais do app não são bloqueados em modo report-only.
+  observed_behavior: Existe implementação parcial no blueprint; falta o comportamento descrito.
+  evidence:
+  - 'security-headers (blueprint): '
+  - 'csrf-audit-applog-middlewares (astral_project): '
+  affected_files:
+  - (sem arquivo correspondente no blueprint)
+  confidence: medium
+  downstream_impact: []
+  dependencies: []
+  tags: []
+- id: GAP-160
+  feature: FEAT-160
+  classification: INCOMPLETE
+  severity: medium
+  description: 'Definir e materializar a fronteira do que pode virar biblioteca: módulos Go próprios sob
+    backend/kit/ com module path e tag semântica, go.work real listando os módulos, e um gate objetivo
+    de elegibilidade (drift > 0, reinventado em >=2 forks, zero import de internal/, config por struct
+    explícita).'
+  expected_behavior:
+  - 'Existe um go.work com use ./backend e ./kit/* (hoje: só ./backend em 3 dos 4 repos).'
+  - Um pacote só é promovido a kit se satisfizer as 4 regras do gate, registradas no repositório.
+  - Nenhum kit importa backend/internal/** — verificado por comando, não por revisão.
+  observed_behavior: 'O blueprint não tem fronteira de kit: 4 module paths distintos, go.work decorativo
+    (só use ./backend em 3 de 4 repos) e 0 arquivos de backend/internal idênticos entre os forks.'
+  evidence:
+  - 'go.work: ''use ./backend'' — nenhum módulo de kit'
+  - 'backend/go.mod: github.com/afa/blueprint/backend'
+  - 'backend/pkg: 16 arquivos / 1188 linhas = única superfície importável'
+  affected_files:
+  - backend/go.mod
+  - go.work
+  - backend/pkg/**
+  - backend/internal/**
+  confidence: high
+  downstream_impact: []
+  dependencies: []
+  tags:
+  - ARCHITECTURE
+- id: GAP-161
+  feature: FEAT-161
+  classification: INCOMPLETE
+  severity: medium
+  description: Extrair como primeiro kit os pacotes que sobreviveram byte-idênticos em todos os forks
+    (pkg/database/db.go, redis.go e pkg/pix/brcode.go), validando o pipeline de release e tagging com
+    risco zero.
+  expected_behavior:
+  - Kit é publicado com tag semântica e consumido por um projeto de teste via go get.
+  - O binário do blueprint passa a importar o kit e o comportamento observável não muda.
+  observed_behavior: pkg/database/{db,redis}.go e pkg/pix/brcode.go são byte-idênticos nos 3 forks — duplicação
+    pura, sem drift, e nenhum está publicado como módulo consumível.
+  evidence:
+  - 'backend/pkg/database/db.go: idêntico em astral e eapbuild'
+  - 'backend/pkg/database/redis.go: idêntico em astral e eapbuild'
+  - 'backend/pkg/pix/brcode.go: idêntico em astral e eapbuild'
+  - 'backend/pkg/database/migrate.go: reescrito no eapbuild'
+  affected_files:
+  - backend/pkg/database/db.go
+  - backend/pkg/database/redis.go
+  - backend/pkg/pix/brcode.go
+  confidence: high
+  downstream_impact: []
+  dependencies: []
+  tags:
+  - ARCHITECTURE
+- id: GAP-165
+  feature: FEAT-165
+  classification: INCOMPLETE
+  severity: medium
+  description: Separar o middleware em partes com fronteira limpa (rate limit puro, headers, request id,
+    logging) e extrair apenas as que não carregam domínio; hoje middleware é o pacote com maior drift
+    (55 -> 81/69 linhas, reescrito em 3 de 3 forks).
+  expected_behavior:
+  - Cada parte extraída não importa internal/ e recebe autorização/identidade por interface, não por acesso
+    ao modelo de usuário.
+  - Partes que dependem de papel/tenant/auditoria permanecem no shell e isso está documentado.
+  observed_behavior: backend/pkg/middleware foi reescrito em 3 de 3 forks, sem um único arquivo idêntico,
+    e cresceu no processo (middleware.go 55->81/69; ratelimit.go 77->156/109 linhas). É o pacote com maior
+    drift do repositório.
+  evidence:
+  - 'backend/pkg/middleware/middleware_test.go: reescrito em astral e eapbuild'
+  - 'backend/pkg/middleware/ratelimit_test.go: reescrito em astral e eapbuild'
+  - 'backend/pkg/middleware/security.go: idêntico só no astral'
+  - 'umcentavo: middleware vive em backend/internal/api/middleware (23 arquivos / 2223 linhas), sem pkg/'
+  affected_files:
+  - backend/pkg/middleware/**
+  confidence: high
+  downstream_impact: []
+  dependencies: []
+  tags:
+  - ARCHITECTURE
+- id: GAP-162
+  feature: FEAT-162
+  classification: INCOMPLETE
+  severity: medium
+  description: Comando que cria um projeto a partir do shell do blueprint (clonando o que é shell e importando
+    os kits), reescrevendo module path e identidade, para que clonar e importar coexistam sem fork manual.
+  expected_behavior:
+  - '`blueprint new <nome>` produz um projeto que compila e sobe sem edição manual de module path.'
+  - O projeto gerado importa os kits por tag; nenhum kit é copiado para dentro do projeto.
+  observed_behavior: 'Cada projeto novo nasceu de fork manual: os 4 repos têm module path próprio e nenhum
+    é gerado; o cieiro de scripts de deploy/nginx/systemd foi copiado e divergiu (1 arquivo idêntico por
+    fork em scripts/).'
+  evidence:
+  - 'scripts/: astral 1 idêntico de 19 comuns; eapbuild 1 de 18; umcentavo 0 de 68'
+  - 'backend/go.mod: 4 module paths distintos nos 4 repos'
+  affected_files:
+  - Makefile
+  - scripts/**
+  - backend/go.mod
+  - frontend/package.json
+  confidence: medium
+  downstream_impact: []
+  dependencies: []
+  tags:
+  - ARCHITECTURE
+- id: GAP-163
+  feature: FEAT-163
+  classification: INCOMPLETE
+  severity: medium
+  description: Publicar como pacote npm a camada de lógica do frontend (services, composables, stores,
+    utils) — cliente de API, feature flags, a11y, formatação — mantendo views e componentes visuais no
+    shell.
+  expected_behavior:
+  - Pacote publicado consumível por um projeto novo; views continuam copiadas.
+  - Pacote não importa nada de frontend/src/views nem de componentes visuais.
+  observed_behavior: 'A camada de lógica do frontend não é publicável: está dentro de frontend/src e só
+    existe como cópia. O drift já aparece nela (services 1/4 a 3/4 idênticos; stores 2/4; composables
+    1/3).'
+  evidence:
+  - 'frontend/src/utils/currency.ts: idêntico nos 3 forks (drift 0)'
+  - 'frontend/src/stores/cart.ts e auth.ts: 2 de 4 idênticos por fork'
+  - 'frontend/src/services/api.ts: idêntico em 1 de 3 forks'
+  affected_files:
+  - frontend/src/services/**
+  - frontend/src/composables/**
+  - frontend/src/stores/**
+  - frontend/src/utils/**
+  confidence: medium
+  downstream_impact: []
+  dependencies: []
+  tags:
+  - ARCHITECTURE
+- id: GAP-164
+  feature: FEAT-164
+  classification: INCOMPLETE
+  severity: medium
+  description: 'Versionar como kit consumível por qualquer stack os artefatos que foram reinventados independentemente
+    em 3 forks: catálogo de telas, contrato de helpers e2e e convenção de testid, contrato de design system
+    e processo de ADR.'
+  expected_behavior:
+  - Um projeto novo consome o catálogo e os helpers por versão, sem copiar arquivos.
+  - O kit não depende de runtime específico além do Node.
+  observed_behavior: 'Os harnesses foram reinventados independentemente: astral e umcentavo escreveram
+    cada um seu catálogo de telas + captura determinística; eapbuild escreveu seu contrato de helpers
+    e2e. Nada é consumível por versão.'
+  evidence:
+  - umcentavo .ux-review/ui-catalog.yaml (52KB) e .ux-review/harness/* — existem só lá
+  - astral frontend/.ux-review/{ui-catalog.yaml,harness/*} — cópia independente
+  - eapbuild e2e/helpers/{api.ts,seed.ts} + e2e/README.md — contrato próprio
+  affected_files:
+  - e2e/**
+  - .ux-review/**
+  - frontend/DESIGN.md
+  confidence: medium
+  downstream_impact: []
+  dependencies: []
+  tags:
+  - ARCHITECTURE
+notes:
+- Nenhum arquivo de aplicação foi modificado para produzir esta auditoria.
+- Toda lacuna tem feature, evidência e arquivos afetados; quando a base não tem arquivo correspondente
+  isso é dito explicitamente.
+- Achados com tag ARCHITECTURE (trilha de kit) têm evidência de medida entre repositórios, não de leitura
+  de código de um derivado.
+- 'PSC-02 aplicado: GAP-003 corrigido (severidade medium -> high) com evidência direta de auth.go:151
+  e :208-213. Nenhum worker reescreveu a spec; a correção foi feita no artefato canônico.'

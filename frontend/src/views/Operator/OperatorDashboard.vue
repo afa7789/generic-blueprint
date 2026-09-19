@@ -57,12 +57,12 @@
                   Approve PIX
                 </button>
               </template>
-              <span v-if="successOrderId === order.id" class="success-badge">Done</span>
+              <StatusBadge v-if="successOrderId === order.id" tone="success" label="Done" />
             </td>
           </tr>
         </tbody>
       </table>
-      <div v-else class="empty">No paid orders found.</div>
+      <EmptyState v-else title="No paid orders found." icon="fa-receipt" />
     </template>
   </div>
 </template>
@@ -70,7 +70,10 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { api } from '../../services/api'
+import EmptyState from '../../components/common/EmptyState.vue'
+import StatusBadge from '../../components/common/StatusBadge.vue'
 import { formatCurrency } from '../../utils/currency'
+import { formatDate } from '../../utils/format'
 
 interface Order {
   id: string
@@ -143,10 +146,6 @@ async function approvePix(id: string) {
   }
 }
 
-function formatDate(d: string) {
-  return new Date(d).toLocaleDateString()
-}
-
 onMounted(load)
 </script>
 
@@ -166,11 +165,11 @@ onMounted(load)
 .admin-table td {
   text-align: left;
   padding: 10px 12px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .admin-table th {
-  color: var(--text);
+  color: var(--color-text);
   font-weight: 500;
   font-size: 12px;
   text-transform: uppercase;
@@ -178,7 +177,7 @@ onMounted(load)
 }
 
 .mono {
-  font-family: var(--mono);
+  font-family: var(--font-mono);
   font-size: 12px;
   max-width: 80px;
   overflow: hidden;
@@ -202,65 +201,23 @@ onMounted(load)
 
 .input {
   padding: 6px 10px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: 6px;
-  background: var(--bg);
-  color: var(--text-h);
+  background: var(--color-surface);
+  color: var(--color-text-heading);
   font-size: 13px;
-}
-
-.btn {
-  padding: 6px 14px;
-  border-radius: 4px;
-  border: none;
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 500;
-}
-
-.btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.btn-primary {
-  background: var(--accent);
-  color: white;
-}
-
-.btn-secondary {
-  background: none;
-  border: 1px solid var(--border);
-  color: var(--text-h);
-}
-
-.success-badge {
-  color: #22c55e;
-  font-size: 13px;
-  font-weight: 500;
 }
 
 .action-error {
-  color: #ef4444;
+  color: var(--color-danger);
   font-size: 13px;
   width: 100%;
 }
 
 .receipt-link {
   font-size: 12px;
-  color: var(--accent);
+  color: var(--color-accent);
   text-decoration: underline;
 }
 
-.empty {
-  padding: 40px;
-  text-align: center;
-  color: var(--text);
-}
-
-.error {
-  color: #e53e3e;
-  margin-bottom: 12px;
-  font-size: 14px;
-}
 </style>

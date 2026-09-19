@@ -3,10 +3,13 @@ package testutil
 import (
 	"context"
 	"errors"
+	"strconv"
 	"sync"
 	"time"
 
 	"github.com/afa/blueprint/backend/internal/domain"
+	"github.com/afa/blueprint/backend/pkg/middleware"
+	"github.com/google/uuid"
 )
 
 // ---- MockUserRepo ----
@@ -25,7 +28,7 @@ func (m *MockUserRepo) FindByID(_ context.Context, id string) (*domain.User, err
 	defer m.mu.RUnlock()
 	u, ok := m.users[id]
 	if !ok {
-		return nil, errors.New("not found")
+		return nil, middleware.ErrResourceNotFound
 	}
 	copy := *u
 	return &copy, nil
@@ -40,7 +43,7 @@ func (m *MockUserRepo) FindByEmail(_ context.Context, email string) (*domain.Use
 			return &copy, nil
 		}
 	}
-	return nil, errors.New("not found")
+	return nil, middleware.ErrResourceNotFound
 }
 
 func (m *MockUserRepo) Create(_ context.Context, u *domain.User) error {
@@ -63,7 +66,7 @@ func (m *MockUserRepo) Update(_ context.Context, u *domain.User) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if _, ok := m.users[u.ID]; !ok {
-		return errors.New("not found")
+		return middleware.ErrResourceNotFound
 	}
 	u.UpdatedAt = time.Now()
 	copy := *u
@@ -101,7 +104,7 @@ func (m *MockUserRepo) VerifyEmail(_ context.Context, userID string) error {
 	defer m.mu.Unlock()
 	u, ok := m.users[userID]
 	if !ok {
-		return errors.New("not found")
+		return middleware.ErrResourceNotFound
 	}
 	u.EmailVerified = true
 	now := time.Now()
@@ -114,7 +117,7 @@ func (m *MockUserRepo) UpdateStripeCustomerID(_ context.Context, userID, custome
 	defer m.mu.Unlock()
 	u, ok := m.users[userID]
 	if !ok {
-		return errors.New("not found")
+		return middleware.ErrResourceNotFound
 	}
 	u.StripeCustomerID = &customerID
 	return nil
@@ -146,7 +149,7 @@ func (m *MockFeatureFlagRepo) GetByKey(_ context.Context, key string) (*domain.F
 	defer m.mu.RUnlock()
 	f, ok := m.flags[key]
 	if !ok {
-		return nil, errors.New("not found")
+		return nil, middleware.ErrResourceNotFound
 	}
 	copy := *f
 	return &copy, nil
@@ -179,7 +182,7 @@ func (m *MockProductRepo) FindByID(_ context.Context, id string) (*domain.Produc
 	defer m.mu.RUnlock()
 	p, ok := m.products[id]
 	if !ok {
-		return nil, errors.New("not found")
+		return nil, middleware.ErrResourceNotFound
 	}
 	copy := *p
 	return &copy, nil
@@ -212,6 +215,9 @@ func (m *MockProductRepo) List(_ context.Context, categoryID *string, activeOnly
 func (m *MockProductRepo) Create(_ context.Context, p *domain.Product) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if p.ID == "" {
+		p.ID = uuid.NewString()
+	}
 	now := time.Now()
 	p.CreatedAt = now
 	p.UpdatedAt = now
@@ -224,7 +230,7 @@ func (m *MockProductRepo) Update(_ context.Context, p *domain.Product) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if _, ok := m.products[p.ID]; !ok {
-		return errors.New("not found")
+		return middleware.ErrResourceNotFound
 	}
 	p.UpdatedAt = time.Now()
 	copy := *p
@@ -263,6 +269,9 @@ func (m *MockCategoryRepo) List(_ context.Context) ([]domain.Category, error) {
 func (m *MockCategoryRepo) Create(_ context.Context, c *domain.Category) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if c.ID == "" {
+		c.ID = uuid.NewString()
+	}
 	copy := *c
 	m.categories[c.ID] = &copy
 	return nil
@@ -272,7 +281,7 @@ func (m *MockCategoryRepo) Update(_ context.Context, c *domain.Category) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if _, ok := m.categories[c.ID]; !ok {
-		return errors.New("not found")
+		return middleware.ErrResourceNotFound
 	}
 	copy := *c
 	m.categories[c.ID] = &copy
@@ -306,7 +315,7 @@ func (m *MockOrderRepo) FindByID(_ context.Context, id string) (*domain.Order, e
 	defer m.mu.RUnlock()
 	o, ok := m.orders[id]
 	if !ok {
-		return nil, errors.New("not found")
+		return nil, middleware.ErrResourceNotFound
 	}
 	copy := *o
 	return &copy, nil
@@ -341,17 +350,23 @@ func (m *MockOrderRepo) FindByPaymentID(_ context.Context, paymentID string) (*d
 			return &copy, nil
 		}
 	}
-	return nil, errors.New("not found")
+	return nil, middleware.ErrResourceNotFound
 }
 
 func (m *MockOrderRepo) Create(_ context.Context, o *domain.Order, orderItems []domain.OrderItem) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if o.ID == "" {
+		o.ID = uuid.NewString()
+	}
 	now := time.Now()
 	o.CreatedAt = now
 	o.UpdatedAt = now
 	copy := *o
 	m.orders[o.ID] = &copy
+	for i := range orderItems {
+		orderItems[i].OrderID = o.ID
+	}
 	m.items[o.ID] = orderItems
 	return nil
 }
@@ -361,7 +376,7 @@ func (m *MockOrderRepo) UpdateStatus(_ context.Context, id, status string) error
 	defer m.mu.Unlock()
 	o, ok := m.orders[id]
 	if !ok {
-		return errors.New("not found")
+		return middleware.ErrResourceNotFound
 	}
 	o.Status = status
 	return nil
@@ -372,7 +387,7 @@ func (m *MockOrderRepo) UpdatePayment(_ context.Context, id, paymentMethod, paym
 	defer m.mu.Unlock()
 	o, ok := m.orders[id]
 	if !ok {
-		return errors.New("not found")
+		return middleware.ErrResourceNotFound
 	}
 	o.PaymentMethod = &paymentMethod
 	o.PaymentID = &paymentID
@@ -396,7 +411,7 @@ func (m *MockOrderRepo) AddTrackingCode(_ context.Context, id, code string) erro
 	defer m.mu.Unlock()
 	o, ok := m.orders[id]
 	if !ok {
-		return errors.New("not found")
+		return middleware.ErrResourceNotFound
 	}
 	o.TrackingCode = &code
 	return nil
@@ -407,7 +422,7 @@ func (m *MockOrderRepo) UpdateReceiptURL(_ context.Context, id, url string) erro
 	defer m.mu.Unlock()
 	o, ok := m.orders[id]
 	if !ok {
-		return errors.New("not found")
+		return middleware.ErrResourceNotFound
 	}
 	o.ReceiptURL = &url
 	return nil
@@ -429,7 +444,7 @@ func (m *MockCouponRepo) FindByCode(_ context.Context, code string) (*domain.Cou
 	defer m.mu.RUnlock()
 	c, ok := m.coupons[code]
 	if !ok {
-		return nil, errors.New("not found")
+		return nil, middleware.ErrResourceNotFound
 	}
 	copy := *c
 	return &copy, nil
@@ -438,6 +453,9 @@ func (m *MockCouponRepo) FindByCode(_ context.Context, code string) (*domain.Cou
 func (m *MockCouponRepo) Create(_ context.Context, c *domain.Coupon) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if c.ID == "" {
+		c.ID = uuid.NewString()
+	}
 	copy := *c
 	m.coupons[c.Code] = &copy
 	return nil
@@ -452,7 +470,7 @@ func (m *MockCouponRepo) IncrementUsed(_ context.Context, id string) error {
 			return nil
 		}
 	}
-	return errors.New("not found")
+	return middleware.ErrResourceNotFound
 }
 
 func (m *MockCouponRepo) List(_ context.Context) ([]domain.Coupon, error) {
@@ -474,7 +492,7 @@ func (m *MockCouponRepo) Delete(_ context.Context, id string) error {
 			return nil
 		}
 	}
-	return errors.New("not found")
+	return middleware.ErrResourceNotFound
 }
 
 // ---- MockBlogRepo ----
@@ -482,6 +500,7 @@ func (m *MockCouponRepo) Delete(_ context.Context, id string) error {
 type MockBlogRepo struct {
 	mu    sync.RWMutex
 	posts map[string]*domain.BlogPost // keyed by ID
+	seq   int                         // monotonic source of IDs, see Create
 }
 
 func NewMockBlogRepo() *MockBlogRepo {
@@ -497,7 +516,7 @@ func (m *MockBlogRepo) FindBySlug(_ context.Context, slug string) (*domain.BlogP
 			return &copy, nil
 		}
 	}
-	return nil, errors.New("not found")
+	return nil, middleware.ErrResourceNotFound
 }
 
 func (m *MockBlogRepo) FindByID(_ context.Context, id string) (*domain.BlogPost, error) {
@@ -505,7 +524,7 @@ func (m *MockBlogRepo) FindByID(_ context.Context, id string) (*domain.BlogPost,
 	defer m.mu.RUnlock()
 	p, ok := m.posts[id]
 	if !ok {
-		return nil, errors.New("not found")
+		return nil, middleware.ErrResourceNotFound
 	}
 	copy := *p
 	return &copy, nil
@@ -535,7 +554,11 @@ func (m *MockBlogRepo) Create(_ context.Context, p *domain.BlogPost) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if p.ID == "" {
-		p.ID = "post-" + time.Now().Format("20060102150405")
+		// Monotonic, not second-resolution: two posts created in the same
+		// second used to collide on the same ID and silently overwrite each
+		// other in the map.
+		m.seq++
+		p.ID = "post-" + strconv.Itoa(m.seq)
 	}
 	p.CreatedAt = time.Now()
 	copy := *p
@@ -547,7 +570,7 @@ func (m *MockBlogRepo) Update(_ context.Context, p *domain.BlogPost) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if _, ok := m.posts[p.ID]; !ok {
-		return errors.New("not found")
+		return middleware.ErrResourceNotFound
 	}
 	copy := *p
 	m.posts[p.ID] = &copy

@@ -2,9 +2,16 @@
 set -euo pipefail
 
 # ---------------------------------------------------------------------------
-# deploy.sh — Zero-downtime deploy for Blueprint
+# deploy.sh — Build a release locally and hand it to the host's immutable
+# release promoter.
+#
 # Usage: ./scripts/deploy.sh [--backend] [--frontend] [--all] [--dry-run]
 # Reads config from scripts/.deploy.env
+#
+# The artifact is uploaded to /opt/blueprint/releases/incoming/<sha>/ and
+# activated by scripts/deploy-native.sh on the VPS, which does the atomic
+# symlink swap, the health gate and the automatic rollback. This script never
+# writes into the live release: that is what makes a deploy reversible.
 # ---------------------------------------------------------------------------
 
 GREEN='\033[0;32m'
@@ -15,7 +22,7 @@ NC='\033[0m'
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-DEPLOY_ENV="$SCRIPT_DIR/.deploy.env"
+DEPLOY_ENV="${BLUEPRINT_DEPLOY_ENV:-$SCRIPT_DIR/.deploy.env}"
 
 info()    { echo -e "${CYAN}[deploy]${NC} $*"; }
 success() { echo -e "${GREEN}[deploy]${NC} $*"; }
@@ -36,7 +43,7 @@ for arg in "$@"; do
         --frontend) DEPLOY_FRONTEND=true ;;
         --all)      DEPLOY_BACKEND=true; DEPLOY_FRONTEND=true ;;
         --dry-run)  DRY_RUN=true ;;
-        *) die "Unknown flag: $arg. Use --backend, --frontend, --all, --dry-run" ;;
+        *)          die "Unknown flag: $arg" ;;
     esac
 done
 
@@ -61,6 +68,10 @@ DOMAIN="${DOMAIN:-}"
 
 SSH_TARGET="$VPS_USER@$VPS_HOST"
 BUILD_DIR="$PROJECT_ROOT/build"
+RELEASE_DIR="$BUILD_DIR/release"
+
+# The release id is the artifact identity: same id, same binaries.
+RELEASE_ID="$(git -C "$PROJECT_ROOT" rev-parse --short=12 HEAD 2>/dev/null || date +%Y%m%d%H%M%S)"
 
 run() {
     if $DRY_RUN; then
@@ -79,79 +90,50 @@ ssh_run() {
 }
 
 # ---------------------------------------------------------------------------
-# Backend deploy
+# Build the release artifact
 # ---------------------------------------------------------------------------
-deploy_backend() {
-    info "Starting backend deploy..."
-
+build_backend() {
+    mkdir -p "$RELEASE_DIR/bin"
     info "Building blueprint-api..."
-    run "cd \"$PROJECT_ROOT/backend\" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags=\"-s -w\" -o \"$BUILD_DIR/blueprint-api\" ./cmd/server"
+    run "cd \"$PROJECT_ROOT/backend\" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags=\"-s -w\" -o \"$RELEASE_DIR/bin/blueprint-api\" ./cmd/server"
 
     info "Building blueprint-health..."
-    run "cd \"$PROJECT_ROOT/backend\" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags=\"-s -w\" -o \"$BUILD_DIR/blueprint-health\" ./cmd/health"
+    run "cd \"$PROJECT_ROOT/backend\" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags=\"-s -w\" -o \"$RELEASE_DIR/bin/blueprint-health\" ./cmd/health"
 
-    info "Uploading binaries to VPS..."
-    run "ssh \"$SSH_TARGET\" 'mkdir -p /tmp/blueprint-deploy'"
-    run "rsync -az --progress \"$BUILD_DIR/blueprint-api\" \"$BUILD_DIR/blueprint-health\" \"$SSH_TARGET:/tmp/blueprint-deploy/\""
+    info "Building blueprint-worker..."
+    run "cd \"$PROJECT_ROOT/backend\" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -ldflags=\"-s -w\" -o \"$RELEASE_DIR/bin/blueprint-worker\" ./cmd/worker"
+}
 
-    info "Installing binaries on VPS..."
-    ssh_run "cp $VPS_PATH/api/blueprint-api $VPS_PATH/api/blueprint-api.bak 2>/dev/null || true"
-    ssh_run "cp $VPS_PATH/health/blueprint-health $VPS_PATH/health/blueprint-health.bak 2>/dev/null || true"
-    ssh_run "cp /tmp/blueprint-deploy/blueprint-api $VPS_PATH/api/blueprint-api"
-    ssh_run "cp /tmp/blueprint-deploy/blueprint-health $VPS_PATH/health/blueprint-health"
-    ssh_run "chmod +x $VPS_PATH/api/blueprint-api $VPS_PATH/health/blueprint-health"
-
-    info "Restarting services..."
-    ssh_run "systemctl restart blueprint-api blueprint-health"
-
-    info "Running health checks (10 retries, 2s apart)..."
-    if ! $DRY_RUN; then
-        RETRIES=10
-        HEALTHY=false
-        for i in $(seq 1 $RETRIES); do
-            sleep 2
-            if ssh "$SSH_TARGET" "curl -sf http://localhost:8080/healthz" > /dev/null 2>&1; then
-                HEALTHY=true
-                break
-            fi
-            warn "Health check attempt $i/$RETRIES failed, retrying..."
-        done
-
-        if ! $HEALTHY; then
-            error "Health checks failed after $RETRIES attempts — rolling back"
-            ssh "$SSH_TARGET" "
-                cp $VPS_PATH/api/blueprint-api.bak $VPS_PATH/api/blueprint-api 2>/dev/null || true
-                cp $VPS_PATH/health/blueprint-health.bak $VPS_PATH/health/blueprint-health 2>/dev/null || true
-                systemctl restart blueprint-api blueprint-health
-            "
-            die "Rollback complete. Deploy failed."
-        fi
-    else
-        echo -e "${YELLOW}[dry-run]${NC} health check loop (10 retries, 2s apart): curl -sf http://localhost:8080/healthz"
-    fi
-
-    info "Cleaning up..."
-    ssh_run "rm -rf /tmp/blueprint-deploy"
-
-    success "Backend deploy complete."
+build_frontend() {
+    info "Building frontend..."
+    run "cd \"$PROJECT_ROOT/frontend\" && bun run build"
+    mkdir -p "$RELEASE_DIR/frontend"
+    run "cp -a \"$PROJECT_ROOT/frontend/dist/.\" \"$RELEASE_DIR/frontend/\""
 }
 
 # ---------------------------------------------------------------------------
-# Frontend deploy
+# Upload and promote
 # ---------------------------------------------------------------------------
-deploy_frontend() {
-    info "Starting frontend deploy..."
+promote() {
+    info "Uploading release $RELEASE_ID to $VPS_PATH/releases/incoming/$RELEASE_ID/..."
+    ssh_run "mkdir -p $VPS_PATH/releases/incoming/$RELEASE_ID"
+    run "rsync -az --delete \"$RELEASE_DIR/\" \"$SSH_TARGET:$VPS_PATH/releases/incoming/$RELEASE_ID/\""
 
-    info "Building frontend..."
-    run "cd \"$PROJECT_ROOT/frontend\" && bun run build"
+    # The promoter and its primitives live on the host, so the host must be
+    # running the same version of them as this checkout.
+    run "rsync -az \"$SCRIPT_DIR/deploy-native.sh\" \"$SCRIPT_DIR/lib-release.sh\" \"$SCRIPT_DIR/rollback.sh\" \"$SSH_TARGET:$VPS_PATH/scripts/\""
+    ssh_run "chmod +x $VPS_PATH/scripts/deploy-native.sh $VPS_PATH/scripts/rollback.sh"
 
-    info "Uploading frontend assets to VPS..."
-    run "rsync -az --delete --progress \"$PROJECT_ROOT/frontend/dist/\" \"$SSH_TARGET:$VPS_PATH/frontend/\""
-
-    info "Reloading nginx..."
-    ssh_run "systemctl reload nginx"
-
-    success "Frontend deploy complete."
+    info "Activating release (atomic swap + health gate on the host)..."
+    if ! $DRY_RUN; then
+        if ! ssh "$SSH_TARGET" "$VPS_PATH/scripts/deploy-native.sh $RELEASE_ID"; then
+            error "Deploy failed — the host rolled back to the previous release."
+            error "Inspect: ssh $SSH_TARGET systemctl status blueprint-api blueprint-health blueprint-worker"
+            exit 1
+        fi
+    else
+        echo -e "${YELLOW}[dry-run]${NC} ssh $SSH_TARGET $VPS_PATH/scripts/deploy-native.sh $RELEASE_ID"
+    fi
 }
 
 # ---------------------------------------------------------------------------
@@ -159,11 +141,13 @@ deploy_frontend() {
 # ---------------------------------------------------------------------------
 if $DRY_RUN; then
     warn "DRY RUN mode — no changes will be made"
+else
+    mkdir -p "$RELEASE_DIR"
 fi
 
-mkdir -p "$BUILD_DIR"
+$DEPLOY_BACKEND  && build_backend
+$DEPLOY_FRONTEND && build_frontend
 
-$DEPLOY_BACKEND  && deploy_backend
-$DEPLOY_FRONTEND && deploy_frontend
+promote
 
-success "Deploy finished."
+success "Deploy finished. Release $RELEASE_ID is live."

@@ -18,9 +18,9 @@ func NewUserRepo(pool *pgxpool.Pool) domain.UserRepository { return &userRepo{po
 
 func (r *userRepo) FindByID(ctx context.Context, id string) (*domain.User, error) {
 	row := r.pool.QueryRow(ctx,
-		`SELECT id,email,password_hash,name,role,email_verified,email_verified_at,stripe_customer_id,created_at,updated_at FROM users WHERE id=$1`, id)
+		`SELECT id,email,password_hash,name,role,tier,email_verified,email_verified_at,stripe_customer_id,created_at,updated_at FROM users WHERE id=$1`, id)
 	u := &domain.User{}
-	if err := row.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Name, &u.Role, &u.EmailVerified, &u.EmailVerifiedAt, &u.StripeCustomerID, &u.CreatedAt, &u.UpdatedAt); err != nil {
+	if err := row.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Name, &u.Role, &u.Tier, &u.EmailVerified, &u.EmailVerifiedAt, &u.StripeCustomerID, &u.CreatedAt, &u.UpdatedAt); err != nil {
 		return nil, err
 	}
 	return u, nil
@@ -28,9 +28,9 @@ func (r *userRepo) FindByID(ctx context.Context, id string) (*domain.User, error
 
 func (r *userRepo) FindByEmail(ctx context.Context, email string) (*domain.User, error) {
 	row := r.pool.QueryRow(ctx,
-		`SELECT id,email,password_hash,name,role,email_verified,email_verified_at,stripe_customer_id,created_at,updated_at FROM users WHERE email=$1`, email)
+		`SELECT id,email,password_hash,name,role,tier,email_verified,email_verified_at,stripe_customer_id,created_at,updated_at FROM users WHERE email=$1`, email)
 	u := &domain.User{}
-	if err := row.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Name, &u.Role, &u.EmailVerified, &u.EmailVerifiedAt, &u.StripeCustomerID, &u.CreatedAt, &u.UpdatedAt); err != nil {
+	if err := row.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Name, &u.Role, &u.Tier, &u.EmailVerified, &u.EmailVerifiedAt, &u.StripeCustomerID, &u.CreatedAt, &u.UpdatedAt); err != nil {
 		return nil, err
 	}
 	return u, nil
@@ -38,9 +38,9 @@ func (r *userRepo) FindByEmail(ctx context.Context, email string) (*domain.User,
 
 func (r *userRepo) Create(ctx context.Context, u *domain.User) error {
 	return r.pool.QueryRow(ctx,
-		`INSERT INTO users(email,password_hash,name,role) VALUES($1,$2,$3,$4) RETURNING id,email_verified,email_verified_at,created_at,updated_at`,
+		`INSERT INTO users(email,password_hash,name,role) VALUES($1,$2,$3,$4) RETURNING id,tier,email_verified,email_verified_at,created_at,updated_at`,
 		u.Email, u.PasswordHash, u.Name, u.Role,
-	).Scan(&u.ID, &u.EmailVerified, &u.EmailVerifiedAt, &u.CreatedAt, &u.UpdatedAt)
+	).Scan(&u.ID, &u.Tier, &u.EmailVerified, &u.EmailVerifiedAt, &u.CreatedAt, &u.UpdatedAt)
 }
 
 func (r *userRepo) Update(ctx context.Context, u *domain.User) error {
@@ -57,14 +57,14 @@ func (r *userRepo) Delete(ctx context.Context, id string) error {
 
 func (r *userRepo) List(ctx context.Context, offset, limit int) ([]domain.User, int, error) {
 	rows, err := r.pool.Query(ctx,
-		`SELECT id,email,password_hash,name,role,email_verified,email_verified_at,stripe_customer_id,created_at,updated_at FROM users ORDER BY created_at DESC LIMIT $1 OFFSET $2`,
+		`SELECT id,email,password_hash,name,role,tier,email_verified,email_verified_at,stripe_customer_id,created_at,updated_at FROM users ORDER BY created_at DESC LIMIT $1 OFFSET $2`,
 		limit, offset)
 	if err != nil {
 		return nil, 0, err
 	}
 	users, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (domain.User, error) {
 		var u domain.User
-		return u, row.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Name, &u.Role, &u.EmailVerified, &u.EmailVerifiedAt, &u.StripeCustomerID, &u.CreatedAt, &u.UpdatedAt)
+		return u, row.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Name, &u.Role, &u.Tier, &u.EmailVerified, &u.EmailVerifiedAt, &u.StripeCustomerID, &u.CreatedAt, &u.UpdatedAt)
 	})
 	if err != nil {
 		return nil, 0, err

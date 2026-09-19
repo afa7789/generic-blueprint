@@ -117,6 +117,81 @@
       "gridPos": { "x": 18, "y": 20, "w": 6, "h": 8 },
       "targets": [{ "expr": "blueprint_waitlist_total", "refId": "A" }],
       "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" }
+    },
+    {
+      "id": 15,
+      "type": "stat",
+      "title": "SLO Availability (5m)",
+      "gridPos": { "x": 0, "y": 28, "w": 6, "h": 4 },
+      "targets": [{ "expr": "blueprint:http_slo_availability:5m", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0.9, "max": 1 }, "overrides": [] },
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" }
+    },
+    {
+      "id": 16,
+      "type": "stat",
+      "title": "Job Failures (24h)",
+      "gridPos": { "x": 6, "y": 28, "w": 6, "h": 4 },
+      "targets": [{ "expr": "blueprint_job_failures_24h", "refId": "A" }],
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" }
+    },
+    {
+      "id": 17,
+      "type": "stat",
+      "title": "Pending Orders",
+      "gridPos": { "x": 12, "y": 28, "w": 6, "h": 4 },
+      "targets": [{ "expr": "blueprint_orders_pending_total", "refId": "A" }],
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" }
+    },
+    {
+      "id": 18,
+      "type": "stat",
+      "title": "Cache Keys",
+      "gridPos": { "x": 18, "y": 28, "w": 6, "h": 4 },
+      "targets": [{ "expr": "blueprint_cache_keys_total", "refId": "A" }],
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" }
+    },
+    {
+      "id": 19,
+      "type": "timeseries",
+      "title": "Database Pool Connections",
+      "gridPos": { "x": 0, "y": 32, "w": 8, "h": 8 },
+      "targets": [{ "expr": "blueprint_db_pool_connections", "legendFormat": "{{state}}", "refId": "A" }],
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" }
+    },
+    {
+      "id": 20,
+      "type": "timeseries",
+      "title": "Materialized View Refresh Age",
+      "gridPos": { "x": 8, "y": 32, "w": 8, "h": 8 },
+      "targets": [{ "expr": "time() - blueprint_matview_last_success_timestamp_seconds", "legendFormat": "{{view}}", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" }
+    },
+    {
+      "id": 21,
+      "type": "timeseries",
+      "title": "Materialized View Refresh Outcomes",
+      "gridPos": { "x": 16, "y": 32, "w": 8, "h": 8 },
+      "targets": [{ "expr": "rate(blueprint_matview_refresh_total[5m])", "legendFormat": "{{view}} {{status}}", "refId": "A" }],
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" }
+    },
+    {
+      "id": 22,
+      "type": "timeseries",
+      "title": "Cron Job Runs",
+      "gridPos": { "x": 0, "y": 40, "w": 12, "h": 8 },
+      "targets": [{ "expr": "rate(blueprint_cron_job_runs_total[5m])", "legendFormat": "{{handler}} {{status}}", "refId": "A" }],
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" }
+    },
+    {
+      "id": 23,
+      "type": "timeseries",
+      "title": "External Probe Success",
+      "gridPos": { "x": 12, "y": 40, "w": 12, "h": 8 },
+      "targets": [{ "expr": "probe_success", "legendFormat": "{{instance}}", "refId": "A" }],
+      "fieldConfig": { "defaults": { "min": 0, "max": 1 }, "overrides": [] },
+      "datasource": { "type": "prometheus", "uid": "${DS_PROMETHEUS}" }
     }
   ],
   "templating": {

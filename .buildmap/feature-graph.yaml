@@ -1,0 +1,3852 @@
+# feature-graph.yaml — especificação canônica do blueprint
+# Escopo: a base + as features genéricas a serem backportadas dos derivados.
+# Este arquivo é a autoridade. Código, testes, docs e histórico são evidência, não especificação.
+# status: backlog = ainda não existe na base no nível descrito; incumbent = já existe, delta é de profundidade.
+
+schema: feature-graph/v1
+generated: '2026-09-18'
+canonical: true
+legend:
+  base_state:
+    absent: nenhuma implementação equivalente na base
+    partial: existe implementação parcial
+    stub: existe rota/UI mas o efeito não ocorre
+    present: já existe; delta de profundidade
+  confidence:
+    high: '>=2 derivados independentes concordam'
+    medium: 1 derivado
+    low: 0 derivados; julgamento
+  provenance:
+    derivative: a feature foi colhida de >=1 repositório derivado; `origin` aponta repositório e capacidade.
+    packaging: a feature nasce da análise de divergência entre os repositórios (project-evidence.yaml:packaging_analysis),
+      não de uma capacidade isolada; `origin` aponta a evidência de medida.
+features:
+- id: FEAT-001
+  name: Mailer transacional plugável (SMTP/Resend/SES) com builder MIME
+  domain: email
+  purpose: Interface única de envio de e-mail com implementações SMTP/HTTP-provider e NoOp para dev, construindo
+    mensagens MIME (texto+HTML+anexos) de forma testável.
+  expected_behavior:
+  - Interface única de envio de e-mail com implementações SMTP/HTTP-provider e NoOp para dev, construindo
+    mensagens MIME (texto+HTML+anexos) de forma testável.
+  acceptance_criteria:
+  - Enviar e-mail é uma chamada de interface única; implementação NoOp não falha em dev.
+  - Mensagem MIME com texto+HTML+anexo é construída sem servidor SMTP (teste unitário).
+  base_state: absent
+  status: backlog
+  dependencies: []
+  related:
+  - FEAT-002
+  - FEAT-003
+  - FEAT-004
+  - FEAT-008
+  origin:
+  - repo: astral_project
+    capability: smtp-mailer
+    name: Mailer SMTP real com MIME multipart/attachment e fallback no-op
+  - repo: eapbuild
+    capability: eap-email-sender-abstraction
+    name: Abstração de envio de e-mail transacional (SMTP/Resend/SES) com builder MIME
+  - repo: umcentavo_monorepo
+    capability: UCM-016
+    name: Registro de eventos de e-mail + sender SMTP + templates
+  code:
+  - backend/internal/astro/worker/email.go
+  - backend/internal/email/events.go
+  - backend/internal/email/noop.go
+  - backend/internal/email/service.go
+  - backend/internal/email/smtp.go
+  - backend/pkg/email/factory.go
+  - backend/pkg/email/notifier.go
+  - backend/pkg/email/resend.go
+  - backend/pkg/email/sender.go
+  - backend/pkg/email/smtp.go
+  - backend/pkg/email/templates_password_reset.go
+  tests: []
+  docs: []
+  confidence: high
+- id: FEAT-002
+  name: Fluxo real de reset de senha (token Redis + backup codes)
+  domain: auth
+  purpose: Emitir token de uso único com TTL no Redis, enviar link por e-mail, consumir token atomicamente
+    e trocar o hash da senha; hoje o handler retorna sucesso sem alterar nada.
+  expected_behavior:
+  - Emitir token de uso único com TTL no Redis, enviar link por e-mail, consumir token atomicamente e
+    trocar o hash da senha; hoje o handler retorna sucesso sem alterar nada.
+  acceptance_criteria:
+  - POST /auth/forgot-password cria token com TTL e dispara e-mail via FEAT-001.
+  - POST /auth/reset-password com token válido troca o hash da senha e invalida tokens; token reutilizado
+    falha.
+  base_state: stub
+  status: backlog
+  dependencies:
+  - FEAT-001
+  related: []
+  origin:
+  - repo: astral_project
+    capability: password-reset-real
+    name: Fluxo real de reset de senha (token Redis + fallback backup codes)
+  code:
+  - backend/internal/handlers/auth.go
+  - backend/migrations/030_user_backup_codes.up.sql
+  - backend/pkg/metrics/metrics.go
+  tests: []
+  docs: []
+  confidence: medium
+- id: FEAT-003
+  name: Verificação de e-mail de ponta a ponta
+  domain: auth
+  purpose: Emitir token de verificação no registro, enviar por e-mail, consumir via endpoint público e
+    bloquear login de conta não verificada quando a flag está ligada.
+  expected_behavior:
+  - Emitir token de verificação no registro, enviar por e-mail, consumir via endpoint público e bloquear
+    login de conta não verificada quando a flag está ligada.
+  acceptance_criteria:
+  - Registro cria token de verificação e envia e-mail.
+  - Com a flag ligada, login de conta não verificada é bloqueado; consumir o token libera o login.
+  base_state: partial
+  status: backlog
+  dependencies:
+  - FEAT-001
+  related:
+  - FEAT-001
+  origin:
+  - repo: blueprint
+    capability: email-verification-stub
+    name: Email verification (token issuance, no sender)
+  - repo: astral_project
+    capability: smtp-mailer
+    name: Mailer SMTP real com MIME multipart/attachment e fallback no-op
+  code:
+  - backend/internal/astro/worker/email.go
+  - backend/internal/handlers/auth.go
+  - backend/migrations/015_add_email_verification.up.sql
+  - backend/pkg/email/factory.go
+  - backend/pkg/email/smtp.go
+  tests: []
+  docs:
+  - .claude/IMPROVEMENTS.md
+  confidence: medium
+- id: FEAT-004
+  name: Desacoplamento do envio de e-mail do caminho de request
+  domain: email
+  purpose: Enfileirar o envio em worker/fila para que latência e falha de provedor não afetem a resposta
+    HTTP, com retry e histórico.
+  expected_behavior:
+  - Enfileirar o envio em worker/fila para que latência e falha de provedor não afetem a resposta HTTP,
+    com retry e histórico.
+  acceptance_criteria:
+  - A resposta HTTP de um endpoint que dispara e-mail retorna antes do envio efetivo.
+  - Falha do provedor não altera o status HTTP e é retentada pelo worker.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-001
+  - FEAT-020
+  related: []
+  origin:
+  - repo: eapbuild
+    capability: eap-notify-worker-decoupling
+    name: Desacoplamento do envio de e-mail do caminho de request via worker
+  code:
+  - backend/cmd/notify-worker/main.go
+  tests:
+  - backend/cmd/notify-worker/main_test.go
+  docs: []
+  confidence: medium
+- id: FEAT-005
+  name: Gate de boot que recusa produção com defaults inseguros
+  domain: security
+  purpose: Validar no start que JWT_SECRET, cookies Secure, CORS, DATABASE_URL e demais segredos não estão
+    em valores default; abortar o boot em ENV=production.
+  expected_behavior:
+  - Validar no start que JWT_SECRET, cookies Secure, CORS, DATABASE_URL e demais segredos não estão em
+    valores default; abortar o boot em ENV=production.
+  acceptance_criteria:
+  - Boot com ENV=production e JWT_SECRET default aborta com erro explícito.
+  - Boot de desenvolvimento continua funcionando sem os segredos de produção.
+  base_state: absent
+  status: backlog
+  dependencies: []
+  related:
+  - FEAT-007
+  - FEAT-146
+  origin:
+  - repo: astral_project
+    capability: prod-config-gate
+    name: Gate de boot que recusa produção com defaults inseguros
+  code:
+  - backend/pkg/config/config.go
+  tests: []
+  docs: []
+  confidence: medium
+- id: FEAT-006
+  name: Logger com redação de segredos
+  domain: security
+  purpose: Redigir tokens, senhas e chaves de query string antes de persistir/emitir logs, evitando vazamento
+    em rotas sensíveis.
+  expected_behavior:
+  - Redigir tokens, senhas e chaves de query string antes de persistir/emitir logs, evitando vazamento
+    em rotas sensíveis.
+  acceptance_criteria:
+  - Log de requisição com token em query string não contém o token em claro.
+  - Redação é verificada por teste unitário do logger.
+  base_state: present
+  status: incumbent
+  dependencies: []
+  related: []
+  origin:
+  - repo: astral_project
+    capability: redacting-logger
+    name: Request logger com redação de segredos
+  code:
+  - backend/pkg/middleware/redacting_logger.go
+  tests:
+  - backend/pkg/middleware/redacting_logger_test.go
+  docs: []
+  confidence: medium
+- id: FEAT-007
+  name: API REST externa versionada com API keys de escopo
+  domain: api
+  purpose: Emitir/revogar API keys com escopos, autenticar chamadas sem cookies de sessão e versionar
+    o contrato público separadamente do BFF do frontend.
+  expected_behavior:
+  - Emitir/revogar API keys com escopos, autenticar chamadas sem cookies de sessão e versionar o contrato
+    público separadamente do BFF do frontend.
+  acceptance_criteria:
+  - Chamada à API pública com API key válida de escopo X autoriza apenas rotas de escopo X.
+  - Key revogada retorna 401; ausência de cookie de sessão não impede o acesso autenticado por key.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-005
+  related: []
+  origin:
+  - repo: astral_project
+    capability: external-rest-api-apikeys
+    name: API REST externa versionada com API keys com escopo
+  code:
+  - backend/internal/domain/apikey.go
+  - backend/internal/handlers/charts_api.go
+  - backend/migrations/031_create_api_keys.up.sql
+  - backend/pkg/middleware/apikey.go
+  tests: []
+  docs: []
+  confidence: medium
+- id: FEAT-008
+  name: Sistema de convites com token HMAC-assinado e resgate transacional
+  domain: auth
+  purpose: Convidar usuário por e-mail com token assinado e expiração, resgatar uma única vez em transação,
+    aplicando papel/plano pré-definido.
+  expected_behavior:
+  - Convidar usuário por e-mail com token assinado e expiração, resgatar uma única vez em transação, aplicando
+    papel/plano pré-definido.
+  acceptance_criteria:
+  - Convite gera token assinado com expiração e envia e-mail.
+  - Resgate aplica papel/plano e marca o convite como usado; segundo resgate falha.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-001
+  related: []
+  origin:
+  - repo: astral_project
+    capability: invite-system
+    name: Sistema de convites com token HMAC-assinado + resgate transacional
+  code:
+  - backend/internal/handlers/invite.go
+  - backend/internal/infrastructure/invite_repo.go
+  - backend/migrations/050_create_invites.up.sql
+  tests: []
+  docs: []
+  confidence: medium
+- id: FEAT-009
+  name: Rate limit por tier com janelas mensal/diária e teto vitalício
+  domain: security
+  purpose: Limitar por identidade e por tier do plano com múltiplas janelas simultâneas (minuto, dia,
+    mês, vitalício) e gate premium, além do limitador por rota existente.
+  expected_behavior:
+  - Limitar por identidade e por tier do plano com múltiplas janelas simultâneas (minuto, dia, mês, vitalício)
+    e gate premium, além do limitador por rota existente.
+  acceptance_criteria:
+  - Requisição que excede a janela mensal é rejeitada mesmo estando dentro da janela por minuto.
+  - Teto vitalício bloqueia definitivamente após o limite.
+  base_state: partial
+  status: backlog
+  dependencies: []
+  related:
+  - FEAT-010
+  origin:
+  - repo: astral_project
+    capability: tiered-ratelimits
+    name: Rate limit por tier com janela mensal/diária, teto vitalício e gate premium
+  code:
+  - backend/internal/astro/middleware/lifetime.go
+  - backend/internal/astro/middleware/ratelimit.go
+  tests: []
+  docs: []
+  confidence: medium
+- id: FEAT-010
+  name: Endurecimento do rate limiting (Retry-After, redação de chave, fail-open observável)
+  domain: security
+  purpose: Emitir Retry-After coerente, não vazar PII na chave do Redis, contabilizar métrica quando o
+    limitador está degradado e aplicar bucket por token de API.
+  expected_behavior:
+  - Emitir Retry-After coerente, não vazar PII na chave do Redis, contabilizar métrica quando o limitador
+    está degradado e aplicar bucket por token de API.
+  acceptance_criteria:
+  - Resposta 429 inclui Retry-After coerente com a janela.
+  - Chave de rate limit não contém e-mail/telefone em claro.
+  base_state: partial
+  status: backlog
+  dependencies:
+  - FEAT-009
+  related: []
+  origin:
+  - repo: eapbuild
+    capability: eap-ratelimit-hardening
+    name: Rate limiting Redis endurecido (fail-open observável, redação de chave, Retry-After, bucket
+      por token)
+  code:
+  - backend/pkg/middleware/ratelimit.go
+  tests:
+  - backend/pkg/middleware/ratelimit_test.go
+  docs: []
+  confidence: medium
+- id: FEAT-011
+  name: Enforcement real das security settings (brute force + política de senha)
+  domain: security
+  purpose: max_login_attempts, login_lock_duration, password_min_length e session_max_age existem no banco
+    e no painel mas nenhum handler os lê; aplicar contagem de tentativas, lockout e política de senha.
+  expected_behavior:
+  - max_login_attempts, login_lock_duration, password_min_length e session_max_age existem no banco e
+    no painel mas nenhum handler os lê; aplicar contagem de tentativas, lockout e política de senha.
+  acceptance_criteria:
+  - max_login_attempts excedido bloqueia novos logins pelo login_lock_duration configurado.
+  - Senha menor que password_min_length é rejeitada no registro e na troca.
+  base_state: stub
+  status: backlog
+  dependencies: []
+  related: []
+  origin:
+  - repo: blueprint
+    capability: brute-force-dead-settings
+    name: Brute-force lockout / password policy settings (display-only)
+  - repo: umcentavo_monorepo
+    capability: UCM-032
+    name: Proteção brute-force com parsing correto de client IP
+  code:
+  - backend/internal/api/middleware/brute_force.go
+  - backend/internal/handlers/auth.go
+  - backend/internal/handlers/security.go
+  - backend/migrations/015_add_email_verification.up.sql
+  tests:
+  - backend/internal/api/middleware/brute_force_test.go
+  docs: []
+  confidence: medium
+- id: FEAT-012
+  name: Helpers de CSRF e proteção cross-origin para rotas de mutação
+  domain: security
+  purpose: Fornecer double-submit/token por cookie e verificação de Origin/Referer para requisições que
+    mudam estado, além do SameSite atual.
+  expected_behavior:
+  - Fornecer double-submit/token por cookie e verificação de Origin/Referer para requisições que mudam
+    estado, além do SameSite atual.
+  acceptance_criteria:
+  - Requisição de mutação sem token CSRF/origem válida é rejeitada.
+  - Requisições seguras (GET) não exigem token.
+  base_state: partial
+  status: backlog
+  dependencies: []
+  related: []
+  origin:
+  - repo: umcentavo_monorepo
+    capability: UCM-030
+    name: CSRF helpers + proteção cross-origin em rotas que mudam estado
+  code:
+  - backend/internal/security/csrf.go
+  - backend/internal/security/token.go
+  tests: []
+  docs:
+  - docs/adr/ai-assistant-contracts.md
+  confidence: medium
+- id: FEAT-013
+  name: Helper de autorização por posse com mascaramento de IDOR
+  domain: security
+  purpose: Carregar entidade por id com checagem de posse/staff em um único helper genérico, mascarando
+    existência de recursos de terceiros.
+  expected_behavior:
+  - Carregar entidade por id com checagem de posse/staff em um único helper genérico, mascarando existência
+    de recursos de terceiros.
+  acceptance_criteria:
+  - Identificador de recurso de terceiro retorna 404 e não 403, sem revelar existência.
+  - Helper é único ponto de checagem de posse usado pelos handlers de recurso.
+  base_state: absent
+  status: backlog
+  dependencies: []
+  related:
+  - FEAT-014
+  - FEAT-015
+  origin:
+  - repo: eapbuild
+    capability: eap-owner-mask-helper
+    name: Helper genérico de autorização com mascaramento de IDOR (LoadOwned[T] / CheckOwner)
+  code:
+  - backend/pkg/middleware/authz.go
+  tests:
+  - backend/pkg/middleware/authz_test.go
+  docs: []
+  confidence: medium
+- id: FEAT-014
+  name: Multi-tenant com Row Level Security e contexto de tenant
+  domain: security
+  purpose: Transportar tenant no contexto da request, resolver por host/subdomínio e executar transações
+    em RunInTenantTx, com testes de isolamento entre tenants.
+  expected_behavior:
+  - Transportar tenant no contexto da request, resolver por host/subdomínio e executar transações em RunInTenantTx,
+    com testes de isolamento entre tenants.
+  acceptance_criteria:
+  - Consulta de tenant A nunca retorna linha de tenant B, comprovado por teste de isolamento.
+  - Requisição sem tenant resolvido é rejeitada.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-013
+  related: []
+  origin:
+  - repo: eapbuild
+    capability: eap-rls-multitenant
+    name: 'Contrato multi-tenant com RLS: tenant no contexto + RunInTenantTx + resolver por Host'
+  - repo: umcentavo_monorepo
+    capability: UCM-012
+    name: Row Level Security multi-tenant + middleware + testes de isolamento
+  code:
+  - backend/internal/api/middleware/rls.go
+  - backend/internal/handlers/reconcile_runner.go
+  - backend/migrations/024_enable_rls_users.up.sql
+  - backend/migrations/063_rls_no_force.sql
+  - backend/pkg/database/tenantctx.go
+  - backend/pkg/middleware/tenant.go
+  tests:
+  - backend/internal/repository/rls_isolation_integration_test.go
+  docs: []
+  confidence: high
+- id: FEAT-015
+  name: Impersonation 'viewing-as' com trilha de auditoria e acesso somente-leitura
+  domain: security
+  purpose: Permitir que staff assuma a visão de um usuário sem alterar identidade autenticada, travando
+    escritas e registrando a impersonação no audit trail.
+  expected_behavior:
+  - Permitir que staff assuma a visão de um usuário sem alterar identidade autenticada, travando escritas
+    e registrando a impersonação no audit trail.
+  acceptance_criteria:
+  - Sessão impersonada não consegue concluir operação de escrita.
+  - Impersonação registra ator, alvo e janela no audit trail.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-013
+  related:
+  - FEAT-101
+  origin:
+  - repo: umcentavo_monorepo
+    capability: UCM-031
+    name: Sessão + impersonation 'viewing-as' com trilha de auditoria
+  - repo: umcentavo_monorepo
+    capability: UCM-013
+    name: Guard de escrita para acesso delegado read-only + mascaramento de PII
+  code:
+  - backend/internal/api/middleware/account_switch.go
+  - backend/internal/api/middleware/pii.go
+  - backend/internal/api/middleware/session.go
+  - backend/internal/api/middleware/write_guard.go
+  - backend/internal/auditctx/auditctx.go
+  tests:
+  - backend/internal/api/middleware/wrappers_test.go
+  docs: []
+  confidence: medium
+- id: FEAT-016
+  name: Limite de tamanho de request por rota
+  domain: security
+  purpose: Aplicar limites específicos por endpoint (upload grande vs JSON pequeno) no nível do fasthttp,
+    em vez de um teto global único.
+  expected_behavior:
+  - Aplicar limites específicos por endpoint (upload grande vs JSON pequeno) no nível do fasthttp, em
+    vez de um teto global único.
+  acceptance_criteria:
+  - Rota de upload aceita payload grande que a rota JSON rejeita.
+  - Limite global por env permanece como teto.
+  base_state: present
+  status: incumbent
+  dependencies: []
+  related: []
+  origin:
+  - repo: eapbuild
+    capability: eap-per-route-body-limit
+    name: Limite de tamanho de request por rota no nível do fasthttp
+  code:
+  - backend/cmd/server/main.go
+  tests:
+  - backend/cmd/server/samepath_test.go
+  docs:
+  - tasks/lessons.md
+  confidence: medium
+- id: FEAT-017
+  name: Scanner de malware plugável no commit de upload
+  domain: security
+  purpose: Interface de antivírus acionada após o upload, com implementação ClamAV por TCP e NoOp em dev/test.
+  expected_behavior:
+  - Interface de antivírus acionada após o upload, com implementação ClamAV por TCP e NoOp em dev/test.
+  acceptance_criteria:
+  - Arquivo com assinatura maliciosa conhecida é rejeitado no commit do upload.
+  - Com scanner desabilitado o sistema opera em NoOp sem falhar.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-028
+  related: []
+  origin:
+  - repo: eapbuild
+    capability: eap-clamav-scanner
+    name: Hook de antivírus plugável com fallback no-op
+  code:
+  - backend/pkg/storage/virusscan.go
+  tests:
+  - backend/pkg/storage/virusscan_test.go
+  docs: []
+  confidence: medium
+- id: FEAT-020
+  name: Runtime de job assíncrono com fila Redis e consumer groups
+  domain: backend
+  purpose: Separar workers do processo HTTP, com streams/consumer groups idempotentes criados no boot
+    e contrato explícito de que a API nunca executa trabalho pesado inline.
+  expected_behavior:
+  - Separar workers do processo HTTP, com streams/consumer groups idempotentes criados no boot e contrato
+    explícito de que a API nunca executa trabalho pesado inline.
+  acceptance_criteria:
+  - Processo HTTP não executa trabalho pesado inline; trabalho é consumido por worker separado.
+  - Streams e consumer groups existem no boot e o boot é idempotente (reexecução não falha).
+  base_state: absent
+  status: backlog
+  dependencies: []
+  related:
+  - FEAT-004
+  - FEAT-021
+  - FEAT-022
+  - FEAT-023
+  - FEAT-038
+  - FEAT-141
+  origin:
+  - repo: eapbuild
+    capability: eap-multi-worker-pipeline
+    name: Arquitetura multi-worker com pipeline assíncrono sobre Redis Streams
+  - repo: astral_project
+    capability: asynq-job-runtime
+    name: Runtime de jobs em background com Asynq (server, mux, client, scheduler, tipos de task)
+  code:
+  - backend/cmd/ai-worker/main.go
+  - backend/cmd/notify-worker/main.go
+  - backend/cmd/parser-worker/main.go
+  - backend/cmd/server/main.go
+  - backend/internal/astro/worker/handler.go
+  - backend/internal/astro/worker/syncer.go
+  - backend/pkg/queue/streams.go
+  - scripts/systemd/buildmap-ai.service
+  tests: []
+  docs: []
+  confidence: high
+- id: FEAT-021
+  name: Recuperação de mensagens órfãs no startup do worker
+  domain: backend
+  purpose: Reivindicar o PEL pendente com XPending + XClaim antes de entrar no loop de leitura, evitando
+    jobs presos por restart.
+  expected_behavior:
+  - Reivindicar o PEL pendente com XPending + XClaim antes de entrar no loop de leitura, evitando jobs
+    presos por restart.
+  acceptance_criteria:
+  - Mensagem pendente deixada por worker morto é reivindicada e processada no próximo boot.
+  - Teste com Redis embutido cobre órfão único, múltiplos consumidores e PEL vazio.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-020
+  related: []
+  origin:
+  - repo: eapbuild
+    capability: eap-stream-pel-recovery
+    name: Recuperação de PEL órfão no startup do worker (XPending + XClaim)
+  code:
+  - backend/cmd/ai-worker/main.go
+  - backend/cmd/parser-worker/main.go
+  tests:
+  - backend/cmd/ai-worker/recovery_test.go
+  docs: []
+  confidence: medium
+- id: FEAT-022
+  name: Política anti poison-pill e concorrência limitada por worker
+  domain: backend
+  purpose: ACK independente do resultado, dead-letter para falha permanente e semáforo de vagas por worker
+    configurável por env com clamp.
+  expected_behavior:
+  - ACK independente do resultado, dead-letter para falha permanente e semáforo de vagas por worker configurável
+    por env com clamp.
+  acceptance_criteria:
+  - Mensagem que falha sempre é movida para dead-letter e não trafega em loop.
+  - Concorrência do worker respeita o env, com clamp 1..16.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-020
+  related: []
+  origin:
+  - repo: eapbuild
+    capability: eap-xack-anyway
+    name: 'Política anti poison-pill: XACK independentemente do resultado'
+  - repo: eapbuild
+    capability: eap-worker-concurrency-slots
+    name: Concorrência de worker limitada por env com semáforo de vagas
+  code:
+  - backend/cmd/ai-worker/main.go
+  - backend/cmd/notify-worker/main.go
+  - backend/cmd/parser-worker/main.go
+  tests: []
+  docs:
+  - docker-compose.yml
+  confidence: medium
+- id: FEAT-023
+  name: Estado durável de job em Postgres com reconciliador de travados
+  domain: backend
+  purpose: Postgres como fonte de verdade do ciclo de vida do job, com sweep periódico que completa jobs
+    cujo artefato já existe, re-enfileira órfãos e não reenfileira falhas permanentes.
+  expected_behavior:
+  - Postgres como fonte de verdade do ciclo de vida do job, com sweep periódico que completa jobs cujo
+    artefato já existe, re-enfileira órfãos e não reenfileira falhas permanentes.
+  acceptance_criteria:
+  - Job travado cujo artefato já existe é marcado concluído pelo sweep, sem reprocessar.
+  - Job falho permanente não é reenfileirado pelo sweep.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-020
+  related:
+  - FEAT-024
+  origin:
+  - repo: eapbuild
+    capability: eap-durable-job-state
+    name: Estado durável de jobs em Postgres como fonte de verdade + sweeper de retry
+  - repo: astral_project
+    capability: job-autoheal-reconciler
+    name: Reconciliador periódico de jobs travados (auto-heal)
+  - repo: eapbuild
+    capability: eap-reconcile-sweeper
+    name: Cron de reconciliação de estado agregado (sweeper de status preso)
+  code:
+  - backend/cmd/server/cron_seed.go
+  - backend/cmd/server/main.go
+  - backend/cmd/server/reconcile_tenant_lister.go
+  - backend/internal/astro/worker/syncer.go
+  - backend/internal/handlers/reconcile_crons.go
+  - backend/internal/handlers/reconcile_runner.go
+  - backend/migrations/030_pipeline_jobs.up.sql
+  - backend/pkg/queue/streams.go
+  tests: []
+  docs: []
+  confidence: high
+- id: FEAT-024
+  name: Pipeline multi-estágio idempotente com cache por fingerprint versionado
+  domain: backend
+  purpose: Orquestrar estágios determinísticos + LLM + render com transições idempotentes, fast-path de
+    estágios concluídos e invalidação por fingerprint de input versionado por catálogo de versões.
+  expected_behavior:
+  - Orquestrar estágios determinísticos + LLM + render com transições idempotentes, fast-path de estágios
+    concluídos e invalidação por fingerprint de input versionado por catálogo de versões.
+  acceptance_criteria:
+  - Reexecutar o pipeline com o mesmo input reaproveita estágios concluídos.
+  - Mudar a versão do catálogo invalida o cache do estágio afetado.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-023
+  related:
+  - FEAT-128
+  origin:
+  - repo: astral_project
+    capability: idempotent-stage-pipeline
+    name: Pipeline multi-estágio idempotente com cache por estágio e fingerprint versionado
+  - repo: astral_project
+    capability: per-request-stage-repo
+    name: Repositório de estágios por request com transições de status idempotentes
+  code:
+  - backend/internal/astro/application/pipeline.go
+  - backend/internal/astro/cache/fingerprint.go
+  - backend/internal/astro/domain/stage.go
+  - backend/internal/astro/infrastructure/pg/stage_cache.go
+  - backend/internal/astro/infrastructure/pg/stage_repo.go
+  tests: []
+  docs: []
+  confidence: medium
+- id: FEAT-025
+  name: Tolerância a schema à frente do binário (rollback executável)
+  domain: backend
+  purpose: Migrations e código conviverem com schema mais novo que o binário, permitindo rollback real
+    sem downtime.
+  expected_behavior:
+  - Migrations e código conviverem com schema mais novo que o binário, permitindo rollback real sem downtime.
+  acceptance_criteria:
+  - Rodar um binário antigo contra schema novo não quebra leitura/escrita do caminho crítico.
+  - Procedimento de rollback documentado executa sem migração destrutiva.
+  base_state: absent
+  status: backlog
+  dependencies: []
+  related: []
+  origin:
+  - repo: eapbuild
+    capability: eap-migration-rollback-tolerance
+    name: Tolerância a schema à frente do binário para permitir rollback real
+  - repo: eapbuild
+    capability: eap-migration-ahead-tolerance
+    name: Tolerância a schema à frente do binário
+  code:
+  - backend/pkg/database/migrate.go
+  tests:
+  - backend/pkg/database/migrate_rollback_test.go
+  docs:
+  - DEPLOY.md
+  confidence: medium
+- id: FEAT-026
+  name: Crons de retenção e varredura de órfãos em object storage
+  domain: backend
+  purpose: Purga agendada de blobs órfãos e de registros expirados, com dívida de refcount explicitamente
+    documentada.
+  expected_behavior:
+  - Purga agendada de blobs órfãos e de registros expirados, com dívida de refcount explicitamente documentada.
+  acceptance_criteria:
+  - Cron remove blobs sem referência e registra contagem por execução.
+  - Registro expirado é purgado conforme política declarada.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-028
+  related: []
+  origin:
+  - repo: eapbuild
+    capability: eap-retention-crons
+    name: Crons de retenção e varredura de órfãos em object storage
+  code:
+  - backend/internal/handlers/retention_crons.go
+  - scripts/crontab.example
+  tests:
+  - backend/internal/handlers/retention_crons_test.go
+  docs: []
+  confidence: medium
+- id: FEAT-027
+  name: Cache Redis com namespace por usuário e TTL dependente de calendário de domínio
+  domain: backend
+  purpose: 'Chaves com namespace por identidade e TTL variável conforme janela de negócio (ex.: fora de
+    horário), evitando servir dado obsoleto no momento crítico.'
+  expected_behavior:
+  - 'Chaves com namespace por identidade e TTL variável conforme janela de negócio (ex.: fora de horário),
+    evitando servir dado obsoleto no momento crítico.'
+  acceptance_criteria:
+  - Cache de dado por usuário nunca é servido para outro usuário.
+  - TTL muda conforme a janela de negócio declarada.
+  base_state: partial
+  status: backlog
+  dependencies: []
+  related: []
+  origin:
+  - repo: umcentavo_monorepo
+    capability: UCM-028
+    name: Cache Redis com TTL dependente de horário de mercado e namespace por usuário
+  - repo: astral_project
+    capability: public-anon-endpoints-redis-cache
+    name: Endpoints públicos anônimos com cache Redis byte-estável
+  code:
+  - backend/cmd/server/main.go
+  - backend/internal/cache/keys.go
+  - backend/internal/cache/redis.go
+  - backend/internal/handlers/public_astro.go
+  tests: []
+  docs: []
+  confidence: high
+- id: FEAT-028
+  name: Abstração de object storage S3-compatível com presign e versionamento
+  domain: storage
+  purpose: Interface única (Put/Presign/Head/Get/List/Delete) implementada para local e S3-compatível,
+    com client interno separado do client de presign e normalização de 404.
+  expected_behavior:
+  - Interface única (Put/Presign/Head/Get/List/Delete) implementada para local e S3-compatível, com client
+    interno separado do client de presign e normalização de 404.
+  acceptance_criteria:
+  - Mesma interface opera com backend local e S3-compatível, verificado por contrato.
+  - Objeto ausente retorna 'não encontrado' e não erro genérico.
+  base_state: partial
+  status: backlog
+  dependencies: []
+  related:
+  - FEAT-017
+  - FEAT-026
+  - FEAT-029
+  - FEAT-030
+  origin:
+  - repo: eapbuild
+    capability: eap-object-store-abstraction
+    name: Abstração de object storage S3-compatível (MinIO/R2) com presign, versionamento e copy server-side
+  - repo: umcentavo_monorepo
+    capability: UCM-022
+    name: Abstração de storage (local + S3 SigV4 sem SDK)
+  - repo: astral_project
+    capability: storage-abstraction-cleanup
+    name: Abstração de storage local/S3-compatível + retenção agendada
+  code:
+  - backend/cmd/server/main.go
+  - backend/internal/astro/infrastructure/storage/cleanup.go
+  - backend/internal/astro/infrastructure/storage/factory.go
+  - backend/internal/astro/infrastructure/storage/s3.go
+  - backend/internal/storage/local.go
+  - backend/internal/storage/s3.go
+  - backend/internal/storage/storage.go
+  - backend/pkg/storage/s3.go
+  - backend/pkg/storage/storage.go
+  tests: []
+  docs: []
+  confidence: high
+- id: FEAT-029
+  name: Upload em duas fases content-addressed e idempotente
+  domain: storage
+  purpose: initiate → PUT direto do browser ao storage com URL pré-assinada → commit, com SHA-256 calculado
+    no cliente, verificação de existência e idempotência por hash.
+  expected_behavior:
+  - initiate → PUT direto do browser ao storage com URL pré-assinada → commit, com SHA-256 calculado no
+    cliente, verificação de existência e idempotência por hash.
+  acceptance_criteria:
+  - Commit de upload com hash já existente não duplica objeto.
+  - PUT do browser ocorre direto no storage, sem tráfego do binário da API.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-028
+  related:
+  - FEAT-097
+  origin:
+  - repo: eapbuild
+    capability: eap-two-phase-upload
+    name: Fluxo de upload em duas fases, content-addressed e idempotente
+  code:
+  - backend/internal/handlers/project.go
+  tests:
+  - backend/internal/handlers/project_test.go
+  docs:
+  - docs/PIPELINE.md
+  confidence: medium
+- id: FEAT-030
+  name: Blob imutável content-addressed com quarentena
+  domain: storage
+  purpose: Artefatos armazenados por hash, imutáveis, com área de quarentena até liberação e política
+    de multiplicidade de referências.
+  expected_behavior:
+  - Artefatos armazenados por hash, imutáveis, com área de quarentena até liberação e política de multiplicidade
+    de referências.
+  acceptance_criteria:
+  - 'Objeto é imutável: sobrescrever o mesmo hash é no-op.'
+  - Objeto em quarentena não é servido publicamente até liberação.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-028
+  related: []
+  origin:
+  - repo: eapbuild
+    capability: eap-immutable-blob-quarantine
+    name: Blob imutável content-addressed com quarentena e dívida de refcount documentada
+  code:
+  - backend/migrations/049_project_files_s3key_drop_unique.up.sql
+  - backend/pkg/storage/storage.go
+  tests: []
+  docs:
+  - .claude/IMPROVEMENTS.md
+  confidence: medium
+- id: FEAT-031
+  name: Token de reserva one-shot mantido apenas em memória
+  domain: storage
+  purpose: Segredo de confirmação de operação destrutiva que nunca toca disco/banco, com TTL e mutex,
+    exposto uma única vez ao cliente.
+  expected_behavior:
+  - Segredo de confirmação de operação destrutiva que nunca toca disco/banco, com TTL e mutex, exposto
+    uma única vez ao cliente.
+  acceptance_criteria:
+  - Token de confirmação é devolvido uma única vez e expira; não é persistido em disco nem banco.
+  - Uso concorrente do mesmo token resulta em um único sucesso.
+  base_state: absent
+  status: backlog
+  dependencies: []
+  related: []
+  origin:
+  - repo: eapbuild
+    capability: upload-reservation-token-memory-only
+    name: One-shot secret token kept in memory only (reservation token pattern)
+  - repo: eapbuild
+    capability: eap-pending-op-ttl-store
+    name: Store de operações pendentes com TTL, mutex e confirmação em token único
+  code:
+  - backend/internal/handlers/eap_chat.go
+  - frontend/src/services/api.ts
+  - frontend/src/stores/projects.ts
+  tests:
+  - backend/internal/handlers/eap_chat_test.go
+  docs:
+  - .claude/PLAN_UPLOAD.md
+  confidence: medium
+- id: FEAT-035
+  name: Pipeline de refresh de materialized views concorrente e agendado
+  domain: backend
+  purpose: Refresh CONCURRENTLY orquestrado por cron, com detecção de freshness e métrica de sucesso/falha
+    por view.
+  expected_behavior:
+  - Refresh CONCURRENTLY orquestrado por cron, com detecção de freshness e métrica de sucesso/falha por
+    view.
+  acceptance_criteria:
+  - Refresh agendado usa CONCURRENTLY e não bloqueia leitura.
+  - Falha de refresh emite métrica e mantém a view anterior.
+  base_state: absent
+  status: backlog
+  dependencies: []
+  related: []
+  origin:
+  - repo: umcentavo_monorepo
+    capability: UCM-008
+    name: Pipeline de refresh de materialized views (concorrente, agendado)
+  code:
+  - backend/internal/jobs/analytics.go
+  - backend/internal/jobs/metrics_collector.go
+  - scripts/dev_stack.sh
+  tests: []
+  docs: []
+  confidence: medium
+- id: FEAT-036
+  name: Runner de migrations com advisory lock e transação por arquivo
+  domain: backend
+  purpose: Advisory lock para múltiplas réplicas, transação por arquivo e integração com as migrations
+    embutidas existentes.
+  expected_behavior:
+  - Advisory lock para múltiplas réplicas, transação por arquivo e integração com as migrations embutidas
+    existentes.
+  acceptance_criteria:
+  - Duas instâncias concorrentes não aplicam a mesma migration.
+  - Falha em um arquivo não deixa transação parcial aplicada.
+  base_state: partial
+  status: backlog
+  dependencies: []
+  related: []
+  origin:
+  - repo: umcentavo_monorepo
+    capability: UCM-011
+    name: Migration runner embutido com advisory lock e transação por arquivo
+  code:
+  - backend/internal/database/migrate.go
+  tests:
+  - backend/internal/database/migrate_concurrent_integration_test.go
+  docs: []
+  confidence: medium
+- id: FEAT-037
+  name: Abstração de provedor externo com circuit breaker e métrica de saúde
+  domain: backend
+  purpose: 'Envelope comum para integrações HTTP externas: timeout, retry único tipado para 429, circuit
+    breaker, métrica de saúde e calendário de indisponibilidade do provedor.'
+  expected_behavior:
+  - 'Envelope comum para integrações HTTP externas: timeout, retry único tipado para 429, circuit breaker,
+    métrica de saúde e calendário de indisponibilidade do provedor.'
+  acceptance_criteria:
+  - Provedor em falha consecutiva abre circuito e para de ser chamado.
+  - HTTP 429 do provedor respeita o backoff tipado.
+  base_state: absent
+  status: backlog
+  dependencies: []
+  related:
+  - FEAT-050
+  origin:
+  - repo: umcentavo_monorepo
+    capability: UCM-021
+    name: Abstração de provedor externo com circuit breaker, health metric e calendário de feriados
+  - repo: astral_project
+    capability: httpx-transport
+    name: Transporte HTTP compartilhado para providers com retry único e tipagem de 429
+  code:
+  - backend/internal/astro/llm/httpx/client.go
+  - backend/internal/gateway/circuit_breaker.go
+  - backend/internal/gateway/holidays.go
+  - backend/internal/gateway/provider.go
+  - backend/internal/jobs/scheduler.go
+  tests: []
+  docs: []
+  confidence: high
+- id: FEAT-038
+  name: Marcador de idempotência at-most-once para notificações
+  domain: backend
+  purpose: Garantir que uma notificação seja emitida no máximo uma vez por evento, mesmo com retry de
+    worker ou requisição duplicada.
+  expected_behavior:
+  - Garantir que uma notificação seja emitida no máximo uma vez por evento, mesmo com retry de worker
+    ou requisição duplicada.
+  acceptance_criteria:
+  - Reentrega do mesmo evento não gera segunda notificação.
+  - Marcador de idempotência sobrevive a restart do worker.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-020
+  related: []
+  origin:
+  - repo: umcentavo_monorepo
+    capability: UCM-026
+    name: Marcador de idempotência at-most-once para notificações
+  code:
+  - backend/internal/jobs/plan_alerts.go
+  - backend/migrations/062_plan_alerts_sent.sql
+  tests: []
+  docs: []
+  confidence: medium
+- id: FEAT-039
+  name: Importação/ETL streaming com detecção de encoding e upsert idempotente
+  domain: backend
+  purpose: Importar volumes grandes em streaming, detectar encoding, fazer upsert idempotente com marcador
+    de progresso e permitir reexecução segura.
+  expected_behavior:
+  - Importar volumes grandes em streaming, detectar encoding, fazer upsert idempotente com marcador de
+    progresso e permitir reexecução segura.
+  acceptance_criteria:
+  - Importação reexecutada não duplica registros.
+  - Arquivo com encoding não-UTF8 é importado corretamente.
+  base_state: absent
+  status: backlog
+  dependencies: []
+  related: []
+  origin:
+  - repo: umcentavo_monorepo
+    capability: UCM-009
+    name: ETL de importação legado streaming (encoding-detect, upsert idempotente, marcador)
+  code:
+  - Makefile
+  - scripts/legacy_rate_type.py
+  - scripts/migrate.py
+  tests: []
+  docs: []
+  confidence: medium
+- id: FEAT-040
+  name: Seeder idempotente com UUIDs determinísticos e seed de demonstração
+  domain: tooling
+  purpose: Binário/comando de seed reexecutável, com UUIDs determinísticos em transação única e um perfil
+    de demonstração com papéis, planos e catálogos.
+  expected_behavior:
+  - Binário/comando de seed reexecutável, com UUIDs determinísticos em transação única e um perfil de
+    demonstração com papéis, planos e catálogos.
+  acceptance_criteria:
+  - Seed reexecutado não duplica registros nem altera IDs.
+  - Perfil de demonstração popula papéis, planos e catálogos em uma execução.
+  base_state: partial
+  status: backlog
+  dependencies: []
+  related: []
+  origin:
+  - repo: eapbuild
+    capability: eap-seeder-binary
+    name: Binário de seed idempotente com UUIDs determinísticos e transação única
+  - repo: umcentavo_monorepo
+    capability: UCM-043
+    name: Seed de demonstração idempotente com papéis/planos/catálogos
+  code:
+  - Makefile
+  - backend/cmd/seed/main.go
+  - scripts/dev_stack.sh
+  tests:
+  - backend/cmd/seed/main_test.go
+  - frontend/e2e-walkthrough/seed.ts
+  docs: []
+  confidence: high
+- id: FEAT-050
+  name: Orquestrador multi-provider de LLM com roteamento PII, fallback e retry
+  domain: ai
+  purpose: Registrar providers por id, tentar em ordem configurável, excluir providers que não aceitam
+    PII, fazer retry por provider e devolver output + provider + consumo.
+  expected_behavior:
+  - Registrar providers por id, tentar em ordem configurável, excluir providers que não aceitam PII, fazer
+    retry por provider e devolver output + provider + consumo.
+  acceptance_criteria:
+  - Provider indisponível faz o orquestrador cair para o próximo da ordem.
+  - Requisição marcada com PII nunca é enviada a provider que não a aceita.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-037
+  related:
+  - FEAT-051
+  - FEAT-053
+  - FEAT-054
+  - FEAT-055
+  - FEAT-056
+  origin:
+  - repo: astral_project
+    capability: llm-orchestrator
+    name: Orchestrador multi-provider de LLM com roteamento PII, fallback e retry
+  - repo: eapbuild
+    capability: eap-ai-provider-abstraction
+    name: Cliente LLM provider-agnostic (anthropic/openai/openrouter/openai-compatible)
+  - repo: umcentavo_monorepo
+    capability: UCM-029
+    name: Cliente LLM com abstração de provider, streaming SSE e fake scriptável
+  code:
+  - backend/cmd/llm-fake/main.go
+  - backend/internal/astro/domain/llm.go
+  - backend/internal/astro/llm/factory.go
+  - backend/internal/astro/llm/orchestrator.go
+  - backend/internal/llm/client.go
+  - backend/internal/llm/errors.go
+  - backend/internal/llm/stream.go
+  - backend/pkg/ai/client_openai.go
+  - backend/pkg/ai/provider.go
+  - backend/pkg/ai/token_accounting.go
+  - backend/pkg/config/config.go
+  tests: []
+  docs: []
+  confidence: high
+- id: FEAT-051
+  name: Streaming de LLM ponta a ponta via SSE
+  domain: ai
+  purpose: Expor Stream(ctx) por provider e no orquestrador, com retry apenas na abertura do stream (nunca
+    mid-stream) e protocolo de eventos token/done/error.
+  expected_behavior:
+  - Expor Stream(ctx) por provider e no orquestrador, com retry apenas na abertura do stream (nunca mid-stream)
+    e protocolo de eventos token/done/error.
+  acceptance_criteria:
+  - Cliente recebe eventos SSE incrementais até o evento de conclusão.
+  - Erro no meio do stream não reenvia o texto já emitido.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-050
+  related:
+  - FEAT-050
+  - FEAT-052
+  - FEAT-056
+  origin:
+  - repo: astral_project
+    capability: llm-streaming-sse
+    name: Streaming LLM real ponta-a-ponta via SSE
+  - repo: umcentavo_monorepo
+    capability: UCM-029
+    name: Cliente LLM com abstração de provider, streaming SSE e fake scriptável
+  code:
+  - backend/cmd/llm-fake/main.go
+  - backend/internal/astro/llm/orchestrator.go
+  - backend/internal/chat/service.go
+  - backend/internal/llm/client.go
+  - backend/internal/llm/errors.go
+  - backend/internal/llm/stream.go
+  tests:
+  - backend/internal/astro/llm/openai/client_stream_test.go
+  docs: []
+  confidence: high
+- id: FEAT-052
+  name: Sessões de chat persistidas com moderação e contexto plugável
+  domain: ai
+  purpose: Persistir sessões/mensagens, moderar entrada/saída, vincular sessão a um recurso e permitir
+    providers de contexto substituíveis.
+  expected_behavior:
+  - Persistir sessões/mensagens, moderar entrada/saída, vincular sessão a um recurso e permitir providers
+    de contexto substituíveis.
+  acceptance_criteria:
+  - Sessão e mensagens persistem e são recuperáveis após reload.
+  - Conteúdo que viola a política é bloqueado antes de ser persistido.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-051
+  related: []
+  origin:
+  - repo: astral_project
+    capability: chat-sessions-moderation
+    name: Persistência de sessões de chat + moderação + protocolo SSE de eventos
+  - repo: astral_project
+    capability: chat-context-provider
+    name: Provider plugável de contexto para chat (sessão vinculada a recurso)
+  code:
+  - backend/internal/astro/chatcontext/provider.go
+  - backend/internal/chat/moderation.go
+  - backend/internal/chat/repo.go
+  - backend/internal/chat/service.go
+  - backend/migrations/042_chat_sessions.up.sql
+  tests: []
+  docs: []
+  confidence: medium
+- id: FEAT-053
+  name: Contabilidade de custo e tokens por chamada de LLM
+  domain: ai
+  purpose: Registrar tokens e custo estimado por requisição/usuário/feature, com agregação consultável
+    e métrica exposta.
+  expected_behavior:
+  - Registrar tokens e custo estimado por requisição/usuário/feature, com agregação consultável e métrica
+    exposta.
+  acceptance_criteria:
+  - Cada chamada registra tokens e custo estimado associados a usuário e feature.
+  - Agregação por período é consultável.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-050
+  related: []
+  origin:
+  - repo: astral_project
+    capability: llm-cost-accounting
+    name: Contabilidade de custo e tokens de LLM
+  code:
+  - backend/internal/astro/llm/cost.go
+  - backend/migrations/052_add_token_usage_to_astro_requests.up.sql
+  - backend/pkg/metrics/metrics_astro.go
+  - backend/pkg/metrics/metrics_llm.go
+  tests: []
+  docs: []
+  confidence: medium
+- id: FEAT-054
+  name: Config manager por feature de LLM com override em DB e hot reload
+  domain: ai
+  purpose: Resolver prompts/modelos/parâmetros por feature com cache em memória, override em banco e recarga
+    sem restart; espelha o painel de ENV config já existente.
+  expected_behavior:
+  - Resolver prompts/modelos/parâmetros por feature com cache em memória, override em banco e recarga
+    sem restart; espelha o painel de ENV config já existente.
+  acceptance_criteria:
+  - Alterar parâmetro de LLM no painel entra em vigor sem restart.
+  - Sem override em banco, o default do código é usado.
+  base_state: partial
+  status: backlog
+  dependencies:
+  - FEAT-050
+  related:
+  - FEAT-148
+  origin:
+  - repo: astral_project
+    capability: llm-feature-config-manager
+    name: Config manager por feature de LLM (cache em memória + override DB + hot reload)
+  - repo: astral_project
+    capability: db-backed-system-config
+    name: Overrides de configuração em DB aplicados no boot + painel admin
+  code:
+  - backend/internal/handlers/envconfig.go
+  - backend/migrations/033_create_system_config.up.sql
+  - backend/migrations/043_llm_feature_configs.up.sql
+  - backend/pkg/config/config.go
+  - backend/pkg/llmfeatures/manager.go
+  - backend/pkg/llmfeatures/repo.go
+  tests: []
+  docs: []
+  confidence: medium
+- id: FEAT-055
+  name: Validação de tool-use de LLM com retry de auto-crítica e paridade de schema
+  domain: ai
+  purpose: Validar argumentos de tools contra o schema do handler (provado por reflection em teste) e
+    reexecutar o modelo quando a saída não é utilizável.
+  expected_behavior:
+  - Validar argumentos de tools contra o schema do handler (provado por reflection em teste) e reexecutar
+    o modelo quando a saída não é utilizável.
+  acceptance_criteria:
+  - Tool call com argumento inválido é rejeitada antes de executar o handler.
+  - Teste de paridade falha quando o schema da tool diverge do handler.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-050
+  related: []
+  origin:
+  - repo: eapbuild
+    capability: eap-tool-use-validation
+    name: Validação de tool-use de LLM com retry de auto-crítica
+  - repo: eapbuild
+    capability: eap-tools-schema-parity
+    name: Paridade de schema entre tool JSON do LLM e os tipos do handler, provada por reflection
+  code:
+  - backend/pkg/ai/eap_chat_tools.go
+  - backend/pkg/ai/tool_output.go
+  - backend/pkg/ai/tools.go
+  - backend/pkg/ai/validator.go
+  tests:
+  - backend/pkg/ai/tools_test.go
+  docs: []
+  confidence: medium
+- id: FEAT-056
+  name: Framework de assistente de IA com authz, quota, turn-lock e ações propor→confirmar
+  domain: ai
+  purpose: Envelopar o assistente com verificação de permissão, cota por usuário, trava de turno concorrente,
+    registro de tools e confirmação explícita do usuário antes de aplicar efeitos.
+  expected_behavior:
+  - Envelopar o assistente com verificação de permissão, cota por usuário, trava de turno concorrente,
+    registro de tools e confirmação explícita do usuário antes de aplicar efeitos.
+  acceptance_criteria:
+  - Ação com efeito exige confirmação explícita do usuário antes de aplicar.
+  - Segunda requisição concorrente na mesma sessão é bloqueada pela trava de turno.
+  - Cota excedida retorna erro de limite, não erro genérico.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-050
+  - FEAT-051
+  related: []
+  origin:
+  - repo: umcentavo_monorepo
+    capability: UCM-014
+    name: Framework de assistente de IA (authz/principal, policy gate+quota+turn-lock, registro de tools,
+      ações propor→confirmar, SSE)
+  - repo: eapbuild
+    capability: ai-chat-panel
+    name: AI-assist side panel with applied-op chips and explicit confirmation gate
+  code:
+  - backend/internal/agent/authz/principal.go
+  - backend/internal/agent/policy/quota.go
+  - backend/internal/agent/tools/registry.go
+  - backend/internal/api/sse.go
+  - frontend/src/components/eap/EapChatPanel.vue
+  - frontend/src/stores/eapChat.ts
+  tests:
+  - frontend/src/components/eap/__tests__/EapChatPanel.test.ts
+  docs:
+  - docs/adr/ai-assistant-contracts.md
+  confidence: high
+- id: FEAT-060
+  name: Catálogo amplo de métricas de aplicação + job coletor de gauges
+  domain: observability
+  purpose: Ampliar o pacote de métricas existente (HTTP, negócio, cache, pool DB, jobs, e-mail, segurança)
+    e materializar gauges derivados de SQL/Redis em job periódico.
+  expected_behavior:
+  - Ampliar o pacote de métricas existente (HTTP, negócio, cache, pool DB, jobs, e-mail, segurança) e
+    materializar gauges derivados de SQL/Redis em job periódico.
+  acceptance_criteria:
+  - /metrics expõe as métricas de negócio e de infraestrutura declaradas no catálogo.
+  - Gauges derivados de SQL são atualizados pelo job periódico.
+  base_state: partial
+  status: backlog
+  dependencies: []
+  related:
+  - FEAT-061
+  - FEAT-062
+  - FEAT-076
+  origin:
+  - repo: umcentavo_monorepo
+    capability: UCM-001
+    name: Pacote central de métricas Prometheus de aplicação (~60 métricas)
+  - repo: umcentavo_monorepo
+    capability: UCM-002
+    name: Job coletor de métricas de negócio/infra
+  - repo: astral_project
+    capability: prometheus-app-metrics
+    name: Métricas Prometheus de aplicação + endpoint /metrics
+  - repo: eapbuild
+    capability: eap-prometheus-app-metrics
+    name: Métricas Prometheus de aplicação + endpoint /metrics + middleware HTTP
+  code:
+  - backend/cmd/server/main.go
+  - backend/internal/api/middleware/metrics.go
+  - backend/internal/jobs/metrics_collector.go
+  - backend/internal/metrics/ai.go
+  - backend/internal/metrics/metrics.go
+  - backend/internal/metrics/telegram.go
+  - backend/pkg/metrics/ai_cost.go
+  - backend/pkg/metrics/metrics.go
+  - backend/pkg/metrics/metrics_astro.go
+  - backend/pkg/metrics/metrics_llm.go
+  - backend/pkg/middleware/prometheus.go
+  tests: []
+  docs: []
+  confidence: high
+- id: FEAT-061
+  name: Grafana provisionado como código (dashboards + datasource versionados)
+  domain: observability
+  purpose: Dashboards e datasources versionados no repositório e montados por provisioning, sem cliques
+    no painel; embarcados no artefato de release.
+  expected_behavior:
+  - Dashboards e datasources versionados no repositório e montados por provisioning, sem cliques no painel;
+    embarcados no artefato de release.
+  acceptance_criteria:
+  - Subir a stack entrega dashboards já provisionados, sem passo manual no painel.
+  - Dashboard versionado é o mesmo embarcado no artefato de release.
+  base_state: partial
+  status: backlog
+  dependencies:
+  - FEAT-060
+  related:
+  - FEAT-062
+  origin:
+  - repo: umcentavo_monorepo
+    capability: UCM-003
+    name: Grafana provisionado como código (dashboards + datasource)
+  - repo: eapbuild
+    capability: eap-grafana-declarative
+    name: Dashboards e datasources Grafana declarativos, embarcados no artefato de release
+  - repo: astral_project
+    capability: prometheus-alerts-grafana
+    name: Regras de alerta Prometheus + provisionamento/dashboards Grafana
+  code:
+  - scripts/deploy-native.sh
+  - scripts/grafana/provisioning
+  tests: []
+  docs:
+  - monitoring/grafana/dashboards/01-overview.json
+  - monitoring/grafana/dashboards/05-infrastructure.json
+  - monitoring/grafana/dashboards/dashboard.yml
+  - monitoring/grafana/datasources/prometheus.yml
+  - scripts/grafana/dashboards/astral-pipeline.json
+  - scripts/grafana/dashboards/astral.json
+  - scripts/grafana/dashboards/eapbuild.json
+  - scripts/prometheus.rules.yml
+  confidence: high
+- id: FEAT-062
+  name: Catálogo de alert rules com severidade em camadas e inibição
+  domain: observability
+  purpose: Regras Prometheus organizadas em critical/warning/info, com expressões de SLO e regras relativas
+    a baseline, além de inibição entre níveis.
+  expected_behavior:
+  - Regras Prometheus organizadas em critical/warning/info, com expressões de SLO e regras relativas a
+    baseline, além de inibição entre níveis.
+  acceptance_criteria:
+  - Rules de severidade crítica e warning são carregadas pelo Prometheus.
+  - Regra de severidade inferior é inibida quando a superior dispara.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-060
+  related:
+  - FEAT-061
+  - FEAT-063
+  - FEAT-064
+  origin:
+  - repo: umcentavo_monorepo
+    capability: UCM-004
+    name: Catálogo de alert rules com severidade em camadas + inibição
+  - repo: astral_project
+    capability: prometheus-alerts-grafana
+    name: Regras de alerta Prometheus + provisionamento/dashboards Grafana
+  code:
+  - scripts/grafana/provisioning
+  tests: []
+  docs:
+  - monitoring/prometheus/alerts-domain.yml
+  - monitoring/prometheus/alerts.yml
+  - scripts/grafana/dashboards/astral-pipeline.json
+  - scripts/grafana/dashboards/astral.json
+  - scripts/prometheus.rules.yml
+  confidence: high
+- id: FEAT-063
+  name: Roteamento de alertas por severidade com receiver webhook no backend
+  domain: observability
+  purpose: Alertmanager com receivers por severidade e endpoint no backend que recebe e registra alertas,
+    reaproveitando o canal de alerta já existente.
+  expected_behavior:
+  - Alertmanager com receivers por severidade e endpoint no backend que recebe e registra alertas, reaproveitando
+    o canal de alerta já existente.
+  acceptance_criteria:
+  - Alerta crítico é entregue ao receiver configurado e registrado pelo backend.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-062
+  related: []
+  origin:
+  - repo: umcentavo_monorepo
+    capability: UCM-023
+    name: Roteamento Alertmanager por severidade + receiver webhook no backend
+  code:
+  - backend/internal/api/alert_webhook.go
+  tests: []
+  docs:
+  - monitoring/alertmanager.yml
+  confidence: medium
+- id: FEAT-064
+  name: Blackbox exporter para probes externos (HTTP/SSL/TCP)
+  domain: observability
+  purpose: Sondar endpoints públicos e expiração de certificado de fora, cobrindo o que o health monitor
+    interno não vê.
+  expected_behavior:
+  - Sondar endpoints públicos e expiração de certificado de fora, cobrindo o que o health monitor interno
+    não vê.
+  acceptance_criteria:
+  - Probe externo de HTTPS expõe sucesso e dias até expirar o certificado.
+  - Alerta dispara com certificado a menos de 7 dias do vencimento.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-062
+  related: []
+  origin:
+  - repo: umcentavo_monorepo
+    capability: UCM-005
+    name: Blackbox exporter para probes externos (HTTP/SSL)
+  code: []
+  tests: []
+  docs:
+  - monitoring/blackbox.yml
+  - monitoring/prometheus.yml
+  - monitoring/prometheus/alerts.yml
+  confidence: medium
+- id: FEAT-065
+  name: Correlação por X-Request-ID propagado ponta a ponta
+  domain: observability
+  purpose: Gerar/propagar request id no middleware, ecoar no header de resposta e incluir em logs, erros
+    e métricas.
+  expected_behavior:
+  - Gerar/propagar request id no middleware, ecoar no header de resposta e incluir em logs, erros e métricas.
+  acceptance_criteria:
+  - Resposta HTTP ecoa X-Request-ID; logs da mesma request carregam o mesmo id.
+  - Cliente que envia id próprio tem o valor preservado.
+  base_state: absent
+  status: backlog
+  dependencies: []
+  related:
+  - FEAT-066
+  origin:
+  - repo: astral_project
+    capability: request-id-tracing
+    name: Middleware X-Request-ID com propagação
+  code:
+  - backend/pkg/middleware/request_id.go
+  tests: []
+  docs: []
+  confidence: medium
+- id: FEAT-066
+  name: Integração opcional com Sentry (backend + frontend) com no-op quando desabilitada
+  domain: observability
+  purpose: Capturar erros e tracing do router no frontend com replay mascarado e erros no backend, desligando
+    completamente quando não configurado.
+  expected_behavior:
+  - Capturar erros e tracing do router no frontend com replay mascarado e erros no backend, desligando
+    completamente quando não configurado.
+  acceptance_criteria:
+  - Erro no backend aparece no Sentry quando DSN configurado.
+  - Sem DSN o app funciona normalmente e nenhum evento é enviado.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-065
+  related: []
+  origin:
+  - repo: astral_project
+    capability: sentry-integration
+    name: Integração Sentry opcional com no-op quando desabilitado
+  - repo: astral_project
+    capability: astral-fe-07
+    name: Observabilidade frontend com Sentry (tracing de router + replay mascarado)
+  code:
+  - backend/pkg/sentry/sentry.go
+  - frontend/src/main.ts
+  tests: []
+  docs:
+  - frontend/package.json
+  confidence: medium
+- id: FEAT-067
+  name: Endpoint de versão/build info e badge de drift frontend×backend
+  domain: observability
+  purpose: Expor versão resolvida de ldflags com fallback para build info, injetar o SHA no bundle do
+    frontend e sinalizar divergência no painel admin.
+  expected_behavior:
+  - Expor versão resolvida de ldflags com fallback para build info, injetar o SHA no bundle do frontend
+    e sinalizar divergência no painel admin.
+  acceptance_criteria:
+  - /version expõe SHA e data de build do binário.
+  - Painel admin sinaliza quando o SHA do frontend difere do backend.
+  base_state: absent
+  status: backlog
+  dependencies: []
+  related: []
+  origin:
+  - repo: eapbuild
+    capability: eap-version-endpoint
+    name: Endpoint de versão com build info resolvido de ldflags e fallback em debug.ReadBuildInfo
+  - repo: umcentavo_monorepo
+    capability: UC-23
+    name: Build badge com detecção de drift frontend×backend
+  - repo: eapbuild
+    capability: build-badge-drift
+    name: Admin build badge exposing frontend/backend commit drift
+  code:
+  - backend/cmd/server/main.go
+  - frontend/src/components/common/BuildBadge.vue
+  - frontend/vite.config.ts
+  tests:
+  - backend/cmd/server/version_test.go
+  docs: []
+  confidence: high
+- id: FEAT-068
+  name: Health checker in-process paralelo com cache de relatório
+  domain: observability
+  purpose: Complementar o binário de health com verificação paralela dentro da API, cacheando o relatório
+    para leitura barata por load balancer.
+  expected_behavior:
+  - Complementar o binário de health com verificação paralela dentro da API, cacheando o relatório para
+    leitura barata por load balancer.
+  acceptance_criteria:
+  - Health in-process responde a partir de relatório cacheado, sem refazer todas as checagens por requisição.
+  base_state: partial
+  status: backlog
+  dependencies: []
+  related: []
+  origin:
+  - repo: umcentavo_monorepo
+    capability: UCM-045
+    name: Health checker in-process paralelo com cache de relatório
+  code:
+  - backend/cmd/healthd/main.go
+  - backend/internal/health/checker.go
+  - backend/internal/health/checks.go
+  tests: []
+  docs: []
+  confidence: medium
+- id: FEAT-070
+  name: 'CI segregada em jobs: unit -race, integração por tags, lint e build'
+  domain: ci
+  purpose: Separar lanes de teste (unit com -race, integração com tag, lint, build) com cancelamento de
+    concorrência e jobs reutilizáveis.
+  expected_behavior:
+  - Separar lanes de teste (unit com -race, integração com tag, lint, build) com cancelamento de concorrência
+    e jobs reutilizáveis.
+  acceptance_criteria:
+  - CI executa unit com -race, integração por tags, lint e build como jobs distintos.
+  - Push em branch anterior cancela execução obsoleta.
+  base_state: partial
+  status: backlog
+  dependencies: []
+  related:
+  - FEAT-072
+  - FEAT-144
+  origin:
+  - repo: astral_project
+    capability: ci-full-gate
+    name: CI com jobs separados de unit(-race), integração(-tags), lint e build + git hooks
+  - repo: umcentavo_monorepo
+    capability: UCM-019
+    name: Pipeline CI completo (matriz de integração, gosec, lint diff-scoped, artefatos versionados,
+      gate de scripts de ops, e2e)
+  - repo: eapbuild
+    capability: eap-ci-workflow
+    name: CI em dois jobs com lane separada de snapshot regression e rationale do type-check
+  - repo: astral_project
+    capability: astral-fe-39
+    name: Pipeline CI com jobs separados de build/test/lint e cancelamento de concorrência
+  code:
+  - Makefile
+  - backend/Makefile
+  tests: []
+  docs:
+  - .github/workflows/ci.yml
+  - \.github/workflows/ci.yml
+  - \.github/workflows/parser-snapshots.yml
+  - lefthook.yml
+  confidence: high
+- id: FEAT-071
+  name: Suíte de testes de migrations com Postgres real (up→down→up + backfill)
+  domain: quality
+  purpose: Subir Postgres efêmero, aplicar up, down e up novamente, assertar schema e validar round-trip
+    de backfill de dados.
+  expected_behavior:
+  - Subir Postgres efêmero, aplicar up, down e up novamente, assertar schema e validar round-trip de backfill
+    de dados.
+  acceptance_criteria:
+  - Suíte aplica up→down→up em Postgres efêmero e valida o schema final.
+  - Backfill é validado por round-trip de dados.
+  base_state: partial
+  status: backlog
+  dependencies: []
+  related:
+  - FEAT-129
+  origin:
+  - repo: eapbuild
+    capability: eap-migrations-testcontainers
+    name: Suíte de testes de migrations com testcontainers (up→down→up + assertions de schema + round-trip
+      de backfill)
+  - repo: umcentavo_monorepo
+    capability: UCM-035
+    name: Harness de integração com testcontainers
+  - repo: astral_project
+    capability: integration-harness-testcontainers
+    name: Harness de integração com Postgres real via testcontainers
+  code:
+  - Makefile
+  - backend/pkg/database/migrate.go
+  tests:
+  - backend/internal/integration_test.go
+  - backend/internal/testutil/containers.go
+  - backend/migrations_test/invite_redemptions_test.go
+  - backend/migrations_test/migrations_integration_test.go
+  - backend/test/integration/critical_flow_test.go
+  docs: []
+  confidence: high
+- id: FEAT-072
+  name: Deploy por release imutável com promoção atômica e rollback automático
+  domain: ci
+  purpose: Artefato versionado por SHA, ativação atômica por symlink/releases e rollback automático disparado
+    por falha de health check, revertendo também a configuração de proxy.
+  expected_behavior:
+  - Artefato versionado por SHA, ativação atômica por symlink/releases e rollback automático disparado
+    por falha de health check, revertendo também a configuração de proxy.
+  acceptance_criteria:
+  - Release é ativada atomicamente e a anterior permanece disponível para rollback.
+  - Health check falho dispara rollback automático para a release anterior.
+  base_state: partial
+  status: backlog
+  dependencies:
+  - FEAT-070
+  related:
+  - FEAT-073
+  origin:
+  - repo: eapbuild
+    capability: eap-native-deploy-rotate
+    name: Deploy nativo com releases rotativas, .previous e rollback automático por health check
+  - repo: astral_project
+    capability: immutable-release-deploy
+    name: Deploy por release imutável com promoção atômica e rollback automático
+  - repo: umcentavo_monorepo
+    capability: UCM-017
+    name: Deploy seletivo por hash de binário + release atômica + rollback que reverte nginx
+  code:
+  - backend/scripts/deploy.sh
+  - backend/scripts/lib-units.sh
+  - backend/scripts/rollback.sh
+  - scripts/deploy-native.sh
+  - scripts/promote-release.sh
+  - scripts/rollback.sh
+  tests:
+  - backend/scripts/test-restart-selective.sh
+  docs:
+  - .github/workflows/deploy.yml
+  - DEPLOY.md
+  - docs/DEPLOYMENT.md
+  confidence: high
+- id: FEAT-073
+  name: Provisionamento idempotente de VPS e serviços de ops acionado por CI
+  domain: infra
+  purpose: Provisionar usuário, diretórios, units, banco, firewall e serviços de ops (MinIO/pgAdmin/Prometheus/Grafana)
+    de forma idempotente, tolerando host parcialmente provisionado.
+  expected_behavior:
+  - Provisionar usuário, diretórios, units, banco, firewall e serviços de ops (MinIO/pgAdmin/Prometheus/Grafana)
+    de forma idempotente, tolerando host parcialmente provisionado.
+  acceptance_criteria:
+  - Reexecutar o provisionamento em host já provisionado não falha nem duplica recursos.
+  - Host sem um serviço opcional não aborta o provisionamento inteiro.
+  base_state: partial
+  status: backlog
+  dependencies:
+  - FEAT-072
+  related: []
+  origin:
+  - repo: eapbuild
+    capability: eap-provision-idempotent
+    name: Provisionamento idempotente de VPS e de serviços de ops (MinIO/pgAdmin/Prometheus/Grafana/Nginx/TLS/UFW)
+  - repo: eapbuild
+    capability: eap-provision-via-ci
+    name: Provisionamento acionado por GitHub Actions com validação de segredos e config efêmera
+  - repo: umcentavo_monorepo
+    capability: UCM-018
+    name: Automação de TLS com checagem de DNS pré-certificado e vhost em duas fases
+  code:
+  - backend/scripts/nginx-bootstrap.conf
+  - backend/scripts/nginx-site.sh
+  - backend/scripts/tls-ensure.sh
+  - scripts/production-services/provision.sh
+  - scripts/setup-vps.sh
+  tests:
+  - backend/scripts/test-tls-ensure.sh
+  docs:
+  - \.github/workflows/provision-production-services.yml
+  - scripts/production-services/README.md
+  confidence: high
+- id: FEAT-074
+  name: Hardening de systemd units e crontab de operação versionado
+  domain: infra
+  purpose: Units por serviço com hardening e dependências explícitas; crontab versionado com justificativa
+    por linha e logs separados.
+  expected_behavior:
+  - Units por serviço com hardening e dependências explícitas; crontab versionado com justificativa por
+    linha e logs separados.
+  acceptance_criteria:
+  - Cada serviço tem unit com hardening e dependência explícita.
+  - Crontab versionado cobre backup, monitor e limpeza com logs separados.
+  base_state: partial
+  status: backlog
+  dependencies: []
+  related: []
+  origin:
+  - repo: eapbuild
+    capability: eap-systemd-hardening
+    name: Units systemd por serviço com hardening e dependências explícitas
+  - repo: eapbuild
+    capability: eap-ops-crontab-as-code
+    name: Crontab de operação versionado com justificativa por linha
+  code:
+  - scripts/check-perf.sh
+  - scripts/crontab.example
+  - scripts/monitor.sh
+  - scripts/production-services/systemd/minio.service
+  - scripts/systemd/buildmap-api.service
+  - scripts/systemd/buildmap-parser.service
+  tests: []
+  docs: []
+  confidence: medium
+- id: FEAT-075
+  name: Backup com tiers de retenção e espelho off-host
+  domain: infra
+  purpose: Retenção em camadas (diária/semanal/mensal) com verificação de integridade e espelhamento remoto
+    opcional.
+  expected_behavior:
+  - Retenção em camadas (diária/semanal/mensal) com verificação de integridade e espelhamento remoto opcional.
+  acceptance_criteria:
+  - Backup gera arquivo verificável e aplica retenção diária/semanal/mensal.
+  - Com destino remoto configurado, o arquivo é espelhado fora do host.
+  base_state: partial
+  status: backlog
+  dependencies: []
+  related: []
+  origin:
+  - repo: eapbuild
+    capability: eap-backup-retention-mirror
+    name: Backup de Postgres com tiers de retenção e espelho off-host
+  - repo: umcentavo_monorepo
+    capability: UCM-044
+    name: Backup com retenção em camadas + upload opcional off-site
+  code:
+  - backend/scripts/backup.sh
+  - backend/scripts/crontab.example
+  - scripts/backup.sh
+  - scripts/crontab.example
+  tests: []
+  docs:
+  - DEPLOY.md
+  confidence: high
+- id: FEAT-076
+  name: Stack de dev com emuladores, exporters, trap SMTP e pgAdmin pré-provisionado
+  domain: infra
+  purpose: docker-compose de desenvolvimento com emuladores de serviços externos, exporters de métrica,
+    captura de e-mail e pgAdmin já apontado ao banco.
+  expected_behavior:
+  - docker-compose de desenvolvimento com emuladores de serviços externos, exporters de métrica, captura
+    de e-mail e pgAdmin já apontado ao banco.
+  acceptance_criteria:
+  - docker compose up entrega e-mail capturado localmente, exporters e pgAdmin já apontado ao banco.
+  - Emulador de serviço externo substitui a integração real em dev/e2e.
+  base_state: partial
+  status: backlog
+  dependencies:
+  - FEAT-060
+  related: []
+  origin:
+  - repo: umcentavo_monorepo
+    capability: UCM-038
+    name: Stack docker-compose de dev com emuladores, exporters e pgAdmin
+  - repo: eapbuild
+    capability: eap-mailhog-dev-trap
+    name: SMTP trap local no compose para validar e-mail sem provider externo
+  - repo: umcentavo_monorepo
+    capability: UCM-015
+    name: Emulador de Telegram Bot API para dev/e2e
+  - repo: eapbuild
+    capability: eap-pgadmin-containerized
+    name: pgAdmin containerizado com servers.json provisionado e configuração de TLD reservado
+  - repo: umcentavo_monorepo
+    capability: UC-38
+    name: pgAdmin pré-provisionado por servers.json
+  code:
+  - backend/cmd/telegram-emulator/main.go
+  - backend/migrations/060_replace_pgweb_with_pgadmin.up.sql
+  - nginx/default.conf
+  tests: []
+  docs:
+  - docker-compose.dev.yml
+  - docker-compose.walkthrough.yml
+  - docker-compose.yml
+  - docs/DEVELOPMENT.md
+  - pgadmin/servers.json
+  - scripts/production-services/pgadmin-servers.json
+  confidence: high
+- id: FEAT-077
+  name: Stack de dev sem Docker (Postgres e Redis embutidos)
+  domain: tooling
+  purpose: Permitir rodar a suíte e o app em ambientes sem Docker usando Postgres e Redis embutidos/no
+    processo.
+  expected_behavior:
+  - Permitir rodar a suíte e o app em ambientes sem Docker usando Postgres e Redis embutidos/no processo.
+  acceptance_criteria:
+  - Suíte roda sem Docker instalado.
+  - App sobe localmente sem container de Postgres/Redis.
+  base_state: absent
+  status: backlog
+  dependencies: []
+  related: []
+  origin:
+  - repo: umcentavo_monorepo
+    capability: UCM-034
+    name: Dev stack local sem Docker (pgserver + redislite)
+  code:
+  - scripts/dev_stack.sh
+  tests: []
+  docs: []
+  confidence: medium
+- id: FEAT-078
+  name: Harness de teste de scripts de operação com stubs
+  domain: quality
+  purpose: Testar os scripts de deploy/backup/health com stubs de comandos externos, cobrindo caminhos
+    de falha sem tocar o host real.
+  expected_behavior:
+  - Testar os scripts de deploy/backup/health com stubs de comandos externos, cobrindo caminhos de falha
+    sem tocar o host real.
+  acceptance_criteria:
+  - Script de deploy/backup é executado em teste com stubs e cobre o caminho de falha.
+  base_state: absent
+  status: backlog
+  dependencies: []
+  related: []
+  origin:
+  - repo: umcentavo_monorepo
+    capability: UCM-033
+    name: Harness de teste de scripts de operação com stubs
+  code: []
+  tests:
+  - backend/scripts/test-deploy-flow.sh
+  - backend/scripts/test-nginx-config.sh
+  - backend/scripts/test-nginx-site.sh
+  - backend/scripts/test-restart-selective.sh
+  docs: []
+  confidence: medium
+- id: FEAT-080
+  name: Design tokens semânticos com temas claro/escuro separados do theming por brand-kit
+  domain: frontend
+  purpose: Tokens semânticos (superfície/texto/status/acento, escala tipográfica, espaçamento, raio, sombra,
+    focus ring) em um arquivo único com par de temas e utilidades, substituindo o theming por brand-kit
+    runtime.
+  expected_behavior:
+  - Tokens semânticos (superfície/texto/status/acento, escala tipográfica, espaçamento, raio, sombra,
+    focus ring) em um arquivo único com par de temas e utilidades, substituindo o theming por brand-kit
+    runtime.
+  acceptance_criteria:
+  - Trocar o tema altera cores via tokens, sem hex literal nos componentes.
+  - Existe par claro/escuro para todos os tokens semânticos obrigatórios.
+  base_state: partial
+  status: backlog
+  dependencies: []
+  related:
+  - FEAT-081
+  - FEAT-082
+  - FEAT-086
+  - FEAT-092
+  - FEAT-096
+  origin:
+  - repo: umcentavo_monorepo
+    capability: UC-10
+    name: Design tokens semânticos em OKLCH com tema claro/escuro e binding Tailwind v4
+  - repo: umcentavo_monorepo
+    capability: UC-45
+    name: Setup Tailwind v4 com tw-animate e variant dark customizado
+  - repo: eapbuild
+    capability: design-tokens
+    name: Layered design tokens (tokens.css) + dark-mode pair
+  - repo: astral_project
+    capability: astral-fe-01
+    name: Design token system M3 (dark/light) + typography/spacing/shape utilities
+  - repo: eapbuild
+    capability: marketing-product-token-split
+    name: 'Two-layer token strategy: --mk-* marketing tokens vs product tokens'
+  code:
+  - frontend/scripts/check-tokens.sh
+  - frontend/src/assets/main.css
+  - frontend/src/lib/design-tokens.ts
+  - frontend/src/stores/ui.ts
+  - frontend/src/style.css
+  - frontend/src/style.css:1-110
+  - frontend/src/style.css:359-454
+  - frontend/src/styles/tokens.css
+  tests:
+  - frontend/src/styles/__tests__/tokens.smoke.test.ts
+  docs:
+  - .claude/PLAN-DESIGN-MIGRATION.md
+  - docs/DESIGN.md
+  - docs/css-refs/EASYOBRA_DESIGN_SYSTEM.md
+  - frontend/DESIGN.md
+  - frontend/package.json
+  confidence: high
+- id: FEAT-081
+  name: Lint de tokens e antipadrões de estilo
+  domain: frontend
+  purpose: 'Script que falha o build quando aparecem hex literal, token aposentado ou padrão proibido
+    (ex.: role=button em div) nos componentes.'
+  expected_behavior:
+  - 'Script que falha o build quando aparecem hex literal, token aposentado ou padrão proibido (ex.: role=button
+    em div) nos componentes.'
+  acceptance_criteria:
+  - Script falha ao encontrar hex literal ou token aposentado em componente.
+  - Script é executado no CI.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-080
+  related: []
+  origin:
+  - repo: eapbuild
+    capability: token-lint-script
+    name: Token / antipattern lint script (hex literals, retired tokens, role="button")
+  code:
+  - frontend/scripts/check-tokens.sh
+  tests: []
+  docs:
+  - frontend/DESIGN.md
+  confidence: medium
+- id: FEAT-082
+  name: Contrato de design system documentado e verificável
+  domain: docs
+  purpose: 'Documento canônico de princípios, mapa token→runtime, registro de componentes compartilhados,
+    checklist WCAG e fronteiras explícitas (''o que NÃO faz parte''), tratado como especificação: divergência
+    entre código e doc é bug.'
+  expected_behavior:
+  - 'Documento canônico de princípios, mapa token→runtime, registro de componentes compartilhados, checklist
+    WCAG e fronteiras explícitas (''o que NÃO faz parte''), tratado como especificação: divergência entre
+    código e doc é bug.'
+  acceptance_criteria:
+  - Documento lista fronteiras explícitas e registry de componentes.
+  - Divergência código↔doc é tratada como bug no processo de revisão.
+  base_state: partial
+  status: backlog
+  dependencies:
+  - FEAT-080
+  related: []
+  origin:
+  - repo: eapbuild
+    capability: design-system-doc
+    name: DESIGN.md as canonical, enforceable design-system contract
+  - repo: astral_project
+    capability: astral-fe-11
+    name: Documento vivo de design system (contrato de tokens e componentes)
+  - repo: eapbuild
+    capability: eap-frontend-design-tokens
+    name: Design tokens versionados como documento YAML executável
+  code:
+  - frontend/src/components/shell/DataCard.vue
+  - frontend/src/styles/tokens.css
+  tests: []
+  docs:
+  - .claude/PLAN-DESIGN-MIGRATION.md
+  - docs/DESIGN.md
+  - frontend/DESIGN.md
+  confidence: high
+- id: FEAT-083
+  name: Camada de acessibilidade de aplicação (skip link, foco de rota, live regions, reduced motion)
+  domain: frontend
+  purpose: 'Piso global de a11y: skip link, main focável, foco gerenciado na troca de rota, aria-current
+    na navegação, live regions para anúncios e respeito a prefers-reduced-motion.'
+  expected_behavior:
+  - 'Piso global de a11y: skip link, main focável, foco gerenciado na troca de rota, aria-current na navegação,
+    live regions para anúncios e respeito a prefers-reduced-motion.'
+  acceptance_criteria:
+  - Primeiro Tab alcança link de pular para conteúdo.
+  - Troca de rota move o foco para o main e anuncia o título.
+  - prefers-reduced-motion desliga animações não essenciais.
+  base_state: partial
+  status: backlog
+  dependencies: []
+  related:
+  - FEAT-085
+  origin:
+  - repo: eapbuild
+    capability: a11y-layer
+    name: Application-wide accessibility layer (skip link, route focus, live regions, focus ring, reduced
+      motion)
+  - repo: eapbuild
+    capability: eap-a11y-shell
+    name: Shell único com skip-link, main focável, aria-current e focus-trap em drawer
+  code:
+  - frontend/src/components/shell/AppHeader.vue
+  - frontend/src/composables/useRouteAnnouncement.ts
+  - frontend/src/composables/useSidebarDrawer.ts
+  tests:
+  - frontend/src/components/shell/__tests__/AppShell.smoke.test.ts
+  docs:
+  - .claude/PLAN.md
+  - frontend/DESIGN.md
+  confidence: medium
+- id: FEAT-085
+  name: 'Primitivas acessíveis: drawer inerte, combobox, dropdown e diálogo por promise'
+  domain: frontend
+  purpose: Conjunto de primitivas com foco preso, inert/scroll lock, navegação por teclado e retorno de
+    foco, substituindo padrões ad-hoc.
+  expected_behavior:
+  - Conjunto de primitivas com foco preso, inert/scroll lock, navegação por teclado e retorno de foco,
+    substituindo padrões ad-hoc.
+  acceptance_criteria:
+  - Drawer prende o foco, bloqueia scroll do body e devolve o foco ao fechar.
+  - Combobox navega por teclado com anúncio ARIA correto.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-083
+  related:
+  - FEAT-123
+  origin:
+  - repo: astral_project
+    capability: astral-fe-08
+    name: Composable de drawer/sidebar acessível (inert, focus trap, scroll lock)
+  - repo: astral_project
+    capability: astral-fe-25
+    name: Combobox acessível WAI-ARIA 1.2 com debounce e Teleport
+  - repo: astral_project
+    capability: astral-fe-43
+    name: Menu dropdown acessível com outside-click e Escape
+  - repo: astral_project
+    capability: astral-fe-21
+    name: Diálogo de confirmação global baseado em promise
+  code:
+  - frontend/src/App.vue
+  - frontend/src/components/CityAutocomplete.vue
+  - frontend/src/components/common/ConfirmModal.vue
+  - frontend/src/components/common/UserMenu.vue
+  - frontend/src/composables/useConfirm.ts
+  - frontend/src/composables/useSidebarDrawer.ts
+  - frontend/src/views/Account/AccountLayout.vue
+  - frontend/src/views/Admin/AdminLayout.vue
+  tests: []
+  docs: []
+  confidence: medium
+- id: FEAT-086
+  name: DataTable compartilhada com estado de colunas persistido
+  domain: frontend
+  purpose: Componente genérico de tabela com colunas, ordenação, paginação, skeleton, vazio e a11y, com
+    redimensionar/reordenar/ocultar persistidos por usuário.
+  expected_behavior:
+  - Componente genérico de tabela com colunas, ordenação, paginação, skeleton, vazio e a11y, com redimensionar/reordenar/ocultar
+    persistidos por usuário.
+  acceptance_criteria:
+  - Tabela cobre ordenação, paginação, loading, vazio e erro com a11y.
+  - Estado de colunas persiste por usuário entre visitas.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-080
+  related: []
+  origin:
+  - repo: eapbuild
+    capability: data-table-preferences
+    name: Shared, persisted data-table column state (resize / reorder / hide) with keyboard support
+  - repo: umcentavo_monorepo
+    capability: UC-14
+    name: DataTableWrapper genérico (colunas, sort, paginação, skeleton, vazio, a11y)
+  code:
+  - frontend/src/components/eap/EapTable.vue
+  - frontend/src/components/tables/DataTableWrapper.vue
+  - frontend/src/composables/useEapColumns.ts
+  tests:
+  - frontend/src/__tests__/DataTableWrapper.test.ts
+  - frontend/src/composables/__tests__/useEapColumns.test.ts
+  docs: []
+  confidence: high
+- id: FEAT-087
+  name: Modelo único de erro de API + refresh de 401 single-flight
+  domain: frontend
+  purpose: Erro de API tipado (ApiError/código) consumido por um único handler, com refresh de 401 em
+    voo único, retry transparente e download binário.
+  expected_behavior:
+  - Erro de API tipado (ApiError/código) consumido por um único handler, com refresh de 401 em voo único,
+    retry transparente e download binário.
+  acceptance_criteria:
+  - 401 dispara um único refresh mesmo com N requisições concorrentes.
+  - Erro de API é sempre consumido por um tipo único com código.
+  base_state: partial
+  status: backlog
+  dependencies: []
+  related: []
+  origin:
+  - repo: umcentavo_monorepo
+    capability: UC-15
+    name: Representação única de erro HTTP no front (ApiError + errorMessage + 401 handler)
+  - repo: eapbuild
+    capability: api-client-hardening
+    name: Fetch wrapper with single-flight 401 refresh, typed ApiError(code), binary download
+  code:
+  - frontend/src/services/api.ts
+  - frontend/src/stores/projects.ts
+  tests:
+  - frontend/src/__tests__/apiError.test.ts
+  docs:
+  - .claude/CODE_REVIEW_UPLOAD.md
+  confidence: high
+- id: FEAT-088
+  name: Resiliência do cliente de feature flags (último resultado bom + fail-open)
+  domain: frontend
+  purpose: Cachear a última resposta válida de flags, tolerar falha de rede e nunca bloquear a renderização
+    por ausência de resposta.
+  expected_behavior:
+  - Cachear a última resposta válida de flags, tolerar falha de rede e nunca bloquear a renderização por
+    ausência de resposta.
+  acceptance_criteria:
+  - Falha ao buscar flags não bloqueia a renderização e reusa o último resultado válido.
+  base_state: partial
+  status: backlog
+  dependencies: []
+  related:
+  - FEAT-089
+  - FEAT-094
+  origin:
+  - repo: astral_project
+    capability: astral-fe-10
+    name: Cliente de feature flags resiliente (último resultado bom + fail-open)
+  - repo: umcentavo_monorepo
+    capability: UC-31
+    name: Bootstrap de feature flags com retry e guard assíncrono
+  code:
+  - frontend/src/App.vue
+  - frontend/src/composables/useFlags.ts
+  - frontend/src/services/featureFlags.ts
+  tests:
+  - frontend/e2e-full/FINDINGS.md
+  - frontend/src/services/__tests__/featureFlags.spec.ts
+  docs: []
+  confidence: high
+- id: FEAT-089
+  name: Contrato único de guard de rota (auth/papel/flag/entitlement)
+  domain: frontend
+  purpose: Guard único que resolve auth, papel e entitlement a partir de route.meta, aguardando sessão
+    pronta e evitando checagens ad-hoc por view.
+  expected_behavior:
+  - Guard único que resolve auth, papel e entitlement a partir de route.meta, aguardando sessão pronta
+    e evitando checagens ad-hoc por view.
+  acceptance_criteria:
+  - Rota protegida redireciona corretamente conforme auth/papel/entitlement do meta.
+  base_state: partial
+  status: backlog
+  dependencies:
+  - FEAT-088
+  related:
+  - FEAT-093
+  origin:
+  - repo: eapbuild
+    capability: router-guards-contract
+    name: Meta-driven route guard contract (auth / role / entitlement) with session-ready await
+  - repo: astral_project
+    capability: astral-fe-41
+    name: Guards de rota client-side (auth, role, onboarding, feature flag, dev catalog)
+  code:
+  - frontend/src/router/index.ts
+  tests:
+  - frontend/e2e-full/FEATURES.md
+  - frontend/e2e-full/routes.ts
+  - frontend/e2e/credits.spec.ts
+  - frontend/src/router/__tests__/guards.test.ts
+  docs: []
+  confidence: high
+- id: FEAT-090
+  name: Pré-renderização estática das rotas públicas + SEO/OG/JSON-LD
+  domain: frontend
+  purpose: Prerender das rotas de marketing, meta/OG/JSON-LD por rota e script anti-FOUC de tema, mantendo
+    fallback SPA neutro.
+  expected_behavior:
+  - Prerender das rotas de marketing, meta/OG/JSON-LD por rota e script anti-FOUC de tema, mantendo fallback
+    SPA neutro.
+  acceptance_criteria:
+  - HTML entregue para rotas públicas contém conteúdo e meta tags sem depender de JS.
+  - OG/JSON-LD corretos por rota.
+  base_state: absent
+  status: backlog
+  dependencies: []
+  related: []
+  origin:
+  - repo: eapbuild
+    capability: vite-ssg-prerender
+    name: vite-ssg prerender of marketing routes + neutral SPA fallback
+  - repo: astral_project
+    capability: astral-fe-15
+    name: SEO/meta/OG/JSON-LD + script anti-FOUC de tema
+  - repo: astral_project
+    capability: astral-fe-06
+    name: SSG híbrido (vite-ssg) com allowlist de rotas marketing
+  code:
+  - frontend/index.html
+  - frontend/src/composables/useAccessibility.ts
+  - frontend/src/main.ts
+  - frontend/src/router/index.ts
+  - frontend/vite.config.ts
+  tests: []
+  docs:
+  - frontend/README.md
+  - frontend/package.json
+  confidence: high
+- id: FEAT-091
+  name: Configuração de build endurecida (chunking, SHA injetado, thresholds de cobertura, exclusão de
+    artefatos de dev)
+  domain: frontend
+  purpose: Vite configurado com chunking manual, injeção do SHA do commit, thresholds de cobertura e exclusão
+    dos artefatos de dev/teste do bundle de produção.
+  expected_behavior:
+  - Vite configurado com chunking manual, injeção do SHA do commit, thresholds de cobertura e exclusão
+    dos artefatos de dev/teste do bundle de produção.
+  acceptance_criteria:
+  - Build de produção não inclui artefatos de dev/teste.
+  - SHA do commit aparece no bundle e nos assets.
+  base_state: partial
+  status: backlog
+  dependencies: []
+  related: []
+  origin:
+  - repo: umcentavo_monorepo
+    capability: UC-24
+    name: Config Vite com chunking manual, injeção de SHA, proxy/WS e coverage thresholds
+  - repo: astral_project
+    capability: astral-fe-18
+    name: Estratégia de runtime caching PWA e exclusão de artefatos de dev do build
+  code:
+  - frontend/vite.config.ts
+  tests: []
+  docs:
+  - frontend/package.json
+  confidence: high
+- id: FEAT-092
+  name: Primitivas de estado e apresentação (StatusBadge, EmptyState, DataCard)
+  domain: frontend
+  purpose: Componentes padronizados de badge com canais semânticos, estado vazio e cartão de dado, evitando
+    variações locais por view.
+  expected_behavior:
+  - Componentes padronizados de badge com canais semânticos, estado vazio e cartão de dado, evitando variações
+    locais por view.
+  acceptance_criteria:
+  - Views usam as primitivas em vez de variações locais de badge/vazio/cartão.
+  base_state: partial
+  status: backlog
+  dependencies:
+  - FEAT-080
+  related: []
+  origin:
+  - repo: eapbuild
+    capability: shell-primitives
+    name: 'Shell primitives: StatusBadge (3-channel), EmptyState, DataCard hover contract'
+  - repo: astral_project
+    capability: astral-fe-22
+    name: StatusPill com mapa de tones semânticos para tokens
+  code:
+  - frontend/src/components/common/StatusPill.vue
+  - frontend/src/components/shell/DataCard.vue
+  - frontend/src/components/shell/EmptyState.vue
+  - frontend/src/components/shell/StatusBadge.vue
+  tests:
+  - frontend/src/components/shell/__tests__/StatusBadge.test.ts
+  docs:
+  - docs/DESIGN.md
+  confidence: high
+- id: FEAT-093
+  name: 'Camada de entitlements: assinatura ou carteira de créditos libera a ação'
+  domain: frontend
+  purpose: Abstração única que decide se o usuário pode criar/usar um recurso com base em assinatura ativa
+    ou saldo de créditos, com UI de gate consistente.
+  expected_behavior:
+  - Abstração única que decide se o usuário pode criar/usar um recurso com base em assinatura ativa ou
+    saldo de créditos, com UI de gate consistente.
+  acceptance_criteria:
+  - Usuário sem assinatura e sem saldo não consegue iniciar a ação; com qualquer um dos dois, consegue.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-089
+  related: []
+  origin:
+  - repo: eapbuild
+    capability: subscription-entitlement-gate
+    name: 'Entitlement abstraction: subscription OR credit wallet gates the create flow'
+  code:
+  - frontend/src/router/index.ts
+  - frontend/src/stores/subscription.ts
+  - frontend/src/views/subscriber/Billing.vue
+  tests:
+  - e2e/credits.spec.ts
+  docs: []
+  confidence: medium
+- id: FEAT-094
+  name: Navegação declarativa filtrada por papel e feature flag
+  domain: frontend
+  purpose: Config data-driven da sidebar/menus filtrada por role e flags, em vez de condicionais espalhados
+    nas views.
+  expected_behavior:
+  - Config data-driven da sidebar/menus filtrada por role e flags, em vez de condicionais espalhados nas
+    views.
+  acceptance_criteria:
+  - Item de navegação restrito some para papel sem permissão e com flag desligada.
+  base_state: partial
+  status: backlog
+  dependencies:
+  - FEAT-088
+  related: []
+  origin:
+  - repo: eapbuild
+    capability: nav-config-declarative
+    name: Data-driven sidebar/navigation config filtered by role + feature flag
+  code:
+  - frontend/src/components/shell/Sidebar.vue
+  - frontend/src/config/navConfig.ts
+  tests: []
+  docs:
+  - frontend/DESIGN.md
+  confidence: medium
+- id: FEAT-095
+  name: Formatação pt-BR centralizada (moeda, data, relativa) com guarda de timezone
+  domain: frontend
+  purpose: Utilidades únicas de formatação com locale fixo e proteção contra timezone do cliente.
+  expected_behavior:
+  - Utilidades únicas de formatação com locale fixo e proteção contra timezone do cliente.
+  acceptance_criteria:
+  - Valor monetário e data são formatados de forma idêntica em qualquer timezone do cliente.
+  base_state: partial
+  status: backlog
+  dependencies: []
+  related: []
+  origin:
+  - repo: astral_project
+    capability: astral-fe-28
+    name: Formatadores pt-BR (datas relativas, datas amigáveis, moeda) com guarda de timezone
+  code:
+  - frontend/src/utils/currency.ts
+  - frontend/src/utils/time.ts
+  tests: []
+  docs: []
+  confidence: medium
+- id: FEAT-096
+  name: Paleta de gráficos exportada dos tokens e gráficos sem dependência
+  domain: frontend
+  purpose: Exportar a paleta do design system para consumidores JS e fornecer primitivas SVG (donut, barras,
+    séries) sem biblioteca pesada.
+  expected_behavior:
+  - Exportar a paleta do design system para consumidores JS e fornecer primitivas SVG (donut, barras,
+    séries) sem biblioteca pesada.
+  acceptance_criteria:
+  - Gráficos usam a paleta exportada dos tokens; trocar tema atualiza as cores.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-080
+  related: []
+  origin:
+  - repo: umcentavo_monorepo
+    capability: UC-41
+    name: Paleta de gráficos como export de tokens para consumidores JS
+  - repo: astral_project
+    capability: astral-fe-24
+    name: Primitivas de gráficos SVG sem dependência (donut/radar/losango/roda/tabelas)
+  code:
+  - frontend/src/components/charts/ChartElementDiamond.vue
+  - frontend/src/components/charts/ChartElements.vue
+  - frontend/src/components/charts/ChartSignRadar.vue
+  - frontend/src/components/charts/PlanetsTable.vue
+  - frontend/src/lib/design-tokens.ts
+  tests: []
+  docs:
+  - .ux-review/pass-1/findings/colors-writing.md
+  confidence: high
+- id: FEAT-097
+  name: Pipeline de upload grande com URL pré-assinada, progresso e cancelamento
+  domain: frontend
+  purpose: Fluxo UI de hash → initiate → PUT com progresso/abort → commit, integrado à abstração de storage.
+  expected_behavior:
+  - Fluxo UI de hash → initiate → PUT com progresso/abort → commit, integrado à abstração de storage.
+  acceptance_criteria:
+  - Upload grande mostra progresso, pode ser cancelado e não passa pelo binário da API.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-029
+  related: []
+  origin:
+  - repo: eapbuild
+    capability: upload-pipeline
+    name: Presigned large-file upload pipeline (hash -> initiate -> XHR PUT -> commit) with progress/abort
+  code:
+  - frontend/src/stores/projects.ts
+  - frontend/src/views/subscriber/Upload.vue
+  tests:
+  - frontend/src/stores/__tests__/projects.test.ts
+  docs:
+  - .claude/CODE_REVIEW_UPLOAD.md
+  - .claude/PLAN_UPLOAD.md
+  confidence: medium
+- id: FEAT-101
+  name: Viewer público token-gated fora do shell autenticado
+  domain: frontend
+  purpose: Rota pública protegida por token de compartilhamento, com contexto de leitor somente-leitura
+    separado da identidade autenticada.
+  expected_behavior:
+  - Rota pública protegida por token de compartilhamento, com contexto de leitor somente-leitura separado
+    da identidade autenticada.
+  acceptance_criteria:
+  - Token válido dá acesso de leitura à página sem sessão autenticada.
+  - Token não concede escrita nem acesso a outros recursos.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-015
+  related: []
+  origin:
+  - repo: eapbuild
+    capability: public-share-viewer
+    name: Token-gated public viewer route outside the authenticated shell
+  - repo: eapbuild
+    capability: eap-viewer-context
+    name: Contexto de viewer read-only via share-link token separado da identidade autenticada
+  code:
+  - backend/pkg/middleware/share_link_auth.go
+  - backend/pkg/middleware/viewer_audit.go
+  - backend/pkg/middleware/viewer_guard.go
+  - frontend/src/router/index.ts
+  - frontend/src/views/public/ViewerPortal.vue
+  tests:
+  - e2e/share-link.spec.ts
+  - e2e/viewer.spec.ts
+  - frontend/src/views/public/__tests__/ViewerPortal.test.ts
+  docs: []
+  confidence: medium
+- id: FEAT-103
+  name: Offline real com IndexedDB consumido pelo app
+  domain: frontend
+  purpose: A camada Dexie/IndexedDB existe no repositório mas nenhum consumidor a usa; wirear leitura
+    offline ou remover o artefato.
+  expected_behavior:
+  - A camada Dexie/IndexedDB existe no repositório mas nenhum consumidor a usa; wirear leitura offline
+    ou remover o artefato.
+  acceptance_criteria:
+  - Ou existe leitura offline funcional consumindo IndexedDB, ou o artefato é removido do repositório.
+  base_state: absent
+  status: backlog
+  dependencies: []
+  related: []
+  origin:
+  - repo: blueprint
+    capability: dexie-offline-dead
+    name: Dexie IndexedDB offline store (claimed, absent)
+  code:
+  - frontend/src/views/Landing.vue
+  tests: []
+  docs:
+  - README.md
+  - frontend/package.json
+  confidence: low
+- id: FEAT-110
+  name: Harness Playwright raiz com helpers de auth, fixtures únicas e seed por SQL
+  domain: quality
+  purpose: Config Playwright na raiz com workers=1 sobre banco compartilhado, helpers de login/registro
+    via API, transplant de cookies para o browser, e-mails únicos por execução e seed SQL para o que a
+    API não expressa.
+  expected_behavior:
+  - Config Playwright na raiz com workers=1 sobre banco compartilhado, helpers de login/registro via API,
+    transplant de cookies para o browser, e-mails únicos por execução e seed SQL para o que a API não
+    expressa.
+  acceptance_criteria:
+  - Suíte roda contra a stack real com workers=1 e passa em execução limpa.
+  - Helper de login via API injeta cookies no contexto do browser e o teste segue autenticado.
+  base_state: partial
+  status: backlog
+  dependencies: []
+  related:
+  - FEAT-111
+  - FEAT-118
+  - FEAT-120
+  origin:
+  - repo: eapbuild
+    capability: e2e-playwright-harness
+    name: Root-level Playwright harness with documented CI/runtime budget
+  - repo: eapbuild
+    capability: e2e-helpers-seed
+    name: 'E2E helper library: API auth, cookie transplant, unique fixtures, SQL seeding'
+  - repo: eapbuild
+    capability: eap-playwright-multi-spec
+    name: Harness e2e Playwright multi-spec com estratégia real-backend-first
+  code:
+  - e2e/helpers/api.ts
+  - e2e/helpers/seed.ts
+  - playwright.config.ts
+  tests:
+  - e2e/auth.spec.ts
+  docs:
+  - e2e/README.md
+  - package.json
+  confidence: medium
+- id: FEAT-111
+  name: Regressão visual por snapshot de página inteira com tolerância declarada
+  domain: quality
+  purpose: Snapshots fullPage das telas públicas com maxDiffPixelRatio explícito, baselines versionadas
+    e espera de fontes antes da captura.
+  expected_behavior:
+  - Snapshots fullPage das telas públicas com maxDiffPixelRatio explícito, baselines versionadas e espera
+    de fontes antes da captura.
+  acceptance_criteria:
+  - Alterar o layout público faz o snapshot falhar acima da tolerância declarada.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-110
+  related:
+  - FEAT-112
+  origin:
+  - repo: eapbuild
+    capability: e2e-visual-regression
+    name: E2E snapshot/visual regression on marketing pages
+  - repo: eapbuild
+    capability: eap-visual-snapshots
+    name: Regressão visual de página inteira com tolerância de pixels
+  code: []
+  tests:
+  - e2e/landing-design.spec.ts
+  - e2e/landing-design.spec.ts-snapshots/landing-desktop-chromium-darwin.png
+  - e2e/landing-design.spec.ts-snapshots/landing-mobile-chromium-darwin.png
+  docs: []
+  confidence: medium
+- id: FEAT-112
+  name: Verificação de determinismo visual por hash entre duas execuções
+  domain: quality
+  purpose: Comparar byte a byte dois diretórios de screenshot e falhar quando divergem, provando que o
+    baseline é reproduzível.
+  expected_behavior:
+  - Comparar byte a byte dois diretórios de screenshot e falhar quando divergem, provando que o baseline
+    é reproduzível.
+  acceptance_criteria:
+  - Duas execuções consecutivas produzem screenshots idênticos byte a byte, ou a divergência é reportada.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-111
+  related: []
+  origin:
+  - repo: umcentavo_monorepo
+    capability: UC-05
+    name: Verificação de determinismo por sha256 entre duas rodadas
+  code: []
+  tests:
+  - .ux-review/harness/determinism.ts
+  docs:
+  - .ux-review/audits/determinism.json
+  confidence: medium
+- id: FEAT-113
+  name: Catálogo de telas máquina-legível como fonte única da matriz de QA
+  domain: quality
+  purpose: YAML declarando por tela rota, componente, papel, estados implementados e evidência; nenhuma
+    ferramenta downstream hard-coda lista de rotas.
+  expected_behavior:
+  - YAML declarando por tela rota, componente, papel, estados implementados e evidência; nenhuma ferramenta
+    downstream hard-coda lista de rotas.
+  acceptance_criteria:
+  - Editar o catálogo muda o que é capturado sem alterar código das ferramentas.
+  - Rota inexistente no catálogo falha cedo, sem degradar silenciosamente.
+  base_state: absent
+  status: backlog
+  dependencies: []
+  related:
+  - FEAT-114
+  - FEAT-116
+  - FEAT-142
+  origin:
+  - repo: umcentavo_monorepo
+    capability: UC-02
+    name: Catálogo de telas máquina-legível (ui-catalog.yaml) como fonte única da matriz
+  - repo: astral_project
+    capability: astral-fe-13
+    name: Inventário de rotas/estados como fonte única de verdade compartilhada por docs, testes e seed
+  - repo: umcentavo_monorepo
+    capability: UC-22
+    name: Inventário de telas + registro de lacunas declaradas
+  code:
+  - frontend/src/router/index.ts
+  tests:
+  - .ux-review/harness/catalog.ts
+  - frontend/e2e-full/FEATURES.md
+  - frontend/e2e-full/routes.ts
+  docs:
+  - .ux-review/SCREEN_INVENTORY.md
+  - .ux-review/UNRESOLVED_SCREENS.md
+  - .ux-review/ui-catalog.yaml
+  confidence: high
+- id: FEAT-114
+  name: Captura determinística estado×viewport com gate de render antes de salvar
+  domain: quality
+  purpose: Congelar relógio/locale/TZ/motion/fontes, varrer a matriz do catálogo e só gravar o PNG quando
+    as asserções de render passam, registrando falhas e caveats.
+  expected_behavior:
+  - Congelar relógio/locale/TZ/motion/fontes, varrer a matriz do catálogo e só gravar o PNG quando as
+    asserções de render passam, registrando falhas e caveats.
+  acceptance_criteria:
+  - Tela que renderiza shell vazio não produz PNG aprovado.
+  - Captura é reproduzível com relógio/locale/fonte congelados.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-113
+  related:
+  - FEAT-115
+  - FEAT-117
+  - FEAT-122
+  origin:
+  - repo: umcentavo_monorepo
+    capability: UC-01
+    name: Harness de captura determinística de screenshots (estado × viewport) com gate de render antes
+      de salvar
+  - repo: astral_project
+    capability: astral-fe-02
+    name: Harness de UX review com captura determinística e catálogo YAML
+  code:
+  - frontend/.ux-review/playwright.ux.config.ts
+  tests:
+  - .ux-review/harness/capture.ts
+  - .ux-review/harness/navigate.ts
+  - frontend/.ux-review/harness/capture.spec.ts
+  - frontend/.ux-review/harness/catalog.ts
+  - frontend/.ux-review/harness/report.ts
+  docs:
+  - .ux-review/UX_REVIEW.md
+  - .ux-review/audits/capture-summary.json
+  - frontend/.ux-review/ui-catalog.yaml
+  confidence: high
+- id: FEAT-115
+  name: Auditoria automatizada de a11y, contraste, alvo e overflow sobre a matriz
+  domain: quality
+  purpose: Injetar auditoria em cada tela×estado×viewport, coletando contraste efetivo, alvo mínimo, overflow
+    e texto clipado, com severidade e seletor.
+  expected_behavior:
+  - Injetar auditoria em cada tela×estado×viewport, coletando contraste efetivo, alvo mínimo, overflow
+    e texto clipado, com severidade e seletor.
+  acceptance_criteria:
+  - Violação de contraste/alvo/overflow aparece com norma WCAG, valor medido e seletor.
+  - Auditoria e screenshot referem-se à mesma página.
+  base_state: partial
+  status: backlog
+  dependencies:
+  - FEAT-114
+  related:
+  - FEAT-117
+  - FEAT-130
+  origin:
+  - repo: umcentavo_monorepo
+    capability: UC-03
+    name: Auditoria automatizada de a11y/contraste/alvo/overflow sobre a matriz congelada
+  - repo: astral_project
+    capability: astral-fe-03
+    name: Probe de acessibilidade/layout dependency-free (axe-like)
+  - repo: umcentavo_monorepo
+    capability: UCM-007
+    name: Harness de auditoria de UI determinístico (axe/contraste/alvo/overflow/wiring)
+  code:
+  - .ux-review/audits/axe-after/
+  tests:
+  - .ux-review/harness/audits.ts
+  - frontend/.ux-review/harness/probe.ts
+  - frontend/.ux-review/harness/report.ts
+  docs:
+  - .ui-quality.json
+  - .ux-review/UX_REVIEW.md
+  - .ux-review/audits/contrast.json
+  - .ux-review/audits/determinism.json
+  - .ux-review/audits/overflow.json
+  - .ux-review/ui-catalog.yaml
+  - frontend/.ux-review/audits/UX_AUDIT.md
+  confidence: high
+- id: FEAT-116
+  name: Camada de mocks de API determinística com relatório de endpoints não cobertos
+  domain: quality
+  purpose: Interceptar a API com fixtures fixas, controlar estado (default/loading/empty/error) antes
+    da primeira navegação e reportar todo endpoint que caiu no handler default.
+  expected_behavior:
+  - Interceptar a API com fixtures fixas, controlar estado (default/loading/empty/error) antes da primeira
+    navegação e reportar todo endpoint que caiu no handler default.
+  acceptance_criteria:
+  - Endpoint sem fixture é reportado como não coberto, não silenciado.
+  - Estados loading/empty/error são selecionáveis por contexto.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-113
+  related: []
+  origin:
+  - repo: umcentavo_monorepo
+    capability: UC-04
+    name: Camada de mocks de API determinística com relatório de endpoints não cobertos
+  code: []
+  tests:
+  - .ux-review/harness/fixtures.ts
+  - .ux-review/harness/mocks.ts
+  - .ux-review/harness/types.ts
+  docs:
+  - .ux-review/audits/api-endpoints-before-fixes.json
+  confidence: medium
+- id: FEAT-117
+  name: Relatório consolidado único de QA visual
+  domain: quality
+  purpose: Consolidar captura, auditoria, determinismo, mocks e findings estruturais em um JSON único
+    consumível por agentes e por pipeline.
+  expected_behavior:
+  - Consolidar captura, auditoria, determinismo, mocks e findings estruturais em um JSON único consumível
+    por agentes e por pipeline.
+  acceptance_criteria:
+  - Um único JSON consolida captura, auditoria, determinismo e findings estruturais.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-114
+  - FEAT-115
+  related: []
+  origin:
+  - repo: umcentavo_monorepo
+    capability: UC-06
+    name: Pipeline de consolidação de relatório único (pass2-report.json)
+  code: []
+  tests:
+  - .ux-review/harness/report.ts
+  docs:
+  - .ux-review/audits/pass2-report.json
+  confidence: medium
+- id: FEAT-118
+  name: Recorder de jornada com findings categorizados por papel
+  domain: quality
+  purpose: Percorrer as rotas por papel (visitante/usuário/operador/admin) contra a stack real, gravando
+    vídeo e agregando erros de console, pageerror, HTTP≥400 e telas em branco em JSON por papel.
+  expected_behavior:
+  - Percorrer as rotas por papel (visitante/usuário/operador/admin) contra a stack real, gravando vídeo
+    e agregando erros de console, pageerror, HTTP≥400 e telas em branco em JSON por papel.
+  acceptance_criteria:
+  - Cada papel produz relatório próprio com erros de console, pageerror, HTTP≥400 e telas em branco.
+  - 'Allowlist explícita cobre falhas esperadas (ex.: 401 anônimo).'
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-110
+  related:
+  - FEAT-119
+  origin:
+  - repo: astral_project
+    capability: astral-fe-05
+    name: Journey recorder full-stack e2e (Playwright) com relatório por papel
+  - repo: umcentavo_monorepo
+    capability: UC-07
+    name: Harness e2e de walkthrough com vídeo legendado + findings categorizados
+  - repo: umcentavo_monorepo
+    capability: UCM-006
+    name: Harness de walkthrough e2e com findings categorizados
+  code:
+  - frontend/playwright.walkthrough.config.ts
+  tests:
+  - frontend/e2e-full/helpers.ts
+  - frontend/e2e-full/playwright.config.ts
+  - frontend/e2e-full/routes.ts
+  - frontend/e2e-full/scripts/report.mjs
+  - frontend/e2e-full/seed.sh
+  - frontend/e2e-walkthrough/01-admin.spec.ts
+  - frontend/e2e-walkthrough/07-permissao.spec.ts
+  - frontend/e2e-walkthrough/helpers.ts
+  - frontend/e2e-walkthrough/seed.ts
+  docs:
+  - .walkthrough/ACHADOS.md
+  - .walkthrough/findings-permissao.json
+  - .walkthrough/report.json
+  confidence: high
+- id: FEAT-119
+  name: Schema de findings categorizado e registro de falsos positivos
+  domain: quality
+  purpose: Definir categorias estáveis (console/request/http/empty/missing/action/permissão) e manter
+    um registro versionado de falsos positivos por ferramenta para não reprocessar ruído.
+  expected_behavior:
+  - Definir categorias estáveis (console/request/http/empty/missing/action/permissão) e manter um registro
+    versionado de falsos positivos por ferramenta para não reprocessar ruído.
+  acceptance_criteria:
+  - Cada achado tem categoria estável e severidade.
+  - Falso positivo aceito é registrado e não volta a ser reportado.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-118
+  related: []
+  origin:
+  - repo: umcentavo_monorepo
+    capability: UC-08
+    name: Schema de findings categorizado (console/request/http/empty/missing/action)
+  - repo: umcentavo_monorepo
+    capability: UC-21
+    name: Registro de falsos positivos por ferramenta
+  code: []
+  tests:
+  - frontend/e2e-walkthrough/helpers.ts
+  docs:
+  - .claude/FALSE_POSITIVES.md
+  - .ux-review/UX_REVIEW.md
+  - .walkthrough/findings-erros.json
+  - .walkthrough/findings-permissao.json
+  - .walkthrough/findings-run.json
+  confidence: medium
+- id: FEAT-120
+  name: Popular estado canônico antes da suíte e resetar contadores de rate limit
+  domain: quality
+  purpose: globalSetup que reprovisiona usuários, papéis e planos de teste e reseta contadores de rate
+    limit, tornando a suíte reexecutável.
+  expected_behavior:
+  - globalSetup que reprovisiona usuários, papéis e planos de teste e reseta contadores de rate limit,
+    tornando a suíte reexecutável.
+  acceptance_criteria:
+  - Suíte limpa roda dois dias seguidos sem intervenção manual.
+  - Contadores de rate limit são resetados antes dos cenários de auth.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-110
+  related:
+  - FEAT-121
+  origin:
+  - repo: umcentavo_monorepo
+    capability: UC-16
+    name: GlobalSetup e2e que reprovisiona estado canônico de usuários/roles/planos
+  - repo: umcentavo_monorepo
+    capability: UC-19
+    name: Helper de reset dos contadores de rate limit para e2e
+  code: []
+  tests:
+  - frontend/e2e-walkthrough/helpers.ts
+  - frontend/e2e-walkthrough/seed.ts
+  docs: []
+  confidence: medium
+- id: FEAT-121
+  name: e2e que valida persistência real no banco
+  domain: quality
+  purpose: Assertar efeitos de escrita diretamente no Postgres, cobrindo o que a resposta HTTP não prova.
+  expected_behavior:
+  - Assertar efeitos de escrita diretamente no Postgres, cobrindo o que a resposta HTTP não prova.
+  acceptance_criteria:
+  - Escrita de um fluxo é comprovada por consulta direta ao banco.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-120
+  related: []
+  origin:
+  - repo: umcentavo_monorepo
+    capability: UC-27
+    name: e2e que valida persistência real no banco (assert contra Postgres)
+  code: []
+  tests:
+  - frontend/e2e/data-integrity.spec.ts
+  - frontend/e2e/investimentos-full-flow.spec.ts
+  docs: []
+  confidence: medium
+- id: FEAT-122
+  name: Suítes e2e de responsividade/mobile e de dark mode
+  domain: quality
+  purpose: Medir overflow, breakpoints e alvos de toque em viewports móveis, e cobrir dark mode (default,
+    classe no html, persistência).
+  expected_behavior:
+  - Medir overflow, breakpoints e alvos de toque em viewports móveis, e cobrir dark mode (default, classe
+    no html, persistência).
+  acceptance_criteria:
+  - Overflow horizontal e alvo de toque são verificados em viewport móvel.
+  - Dark mode é verificado em default, classe no html e persistência.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-114
+  related: []
+  origin:
+  - repo: umcentavo_monorepo
+    capability: UC-18
+    name: Suite e2e de responsividade/mobile (overflow medido, breakpoints, toque)
+  - repo: umcentavo_monorepo
+    capability: UC-44
+    name: Suite e2e de dark mode (default, classe no html, persistência)
+  code: []
+  tests:
+  - frontend/e2e/dark-mode.spec.ts
+  - frontend/e2e/responsive-extended.spec.ts
+  - frontend/e2e/responsive.spec.ts
+  docs: []
+  confidence: medium
+- id: FEAT-123
+  name: e2e de teclado/ARIA para widgets compostos
+  domain: quality
+  purpose: Testar navegação por teclado e papéis ARIA dos componentes compostos (tabs, drawer, combobox,
+    tabela).
+  expected_behavior:
+  - Testar navegação por teclado e papéis ARIA dos componentes compostos (tabs, drawer, combobox, tabela).
+  acceptance_criteria:
+  - Widgets compostos respondem a teclado conforme papéis ARIA declarados.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-085
+  related: []
+  origin:
+  - repo: eapbuild
+    capability: e2e-tab-keyboard-a11y
+    name: Keyboard/ARIA behavior e2e for composite widgets
+  - repo: eapbuild
+    capability: e2e-rbac-auth-specs
+    name: API-level RBAC/auth e2e matrix
+  code:
+  - frontend/src/views/Landing.vue
+  tests:
+  - e2e/auth.spec.ts
+  - e2e/landing-design.spec.ts
+  - e2e/rbac.spec.ts
+  docs: []
+  confidence: medium
+- id: FEAT-124
+  name: Convenção de data-testid compartilhada entre componentes, unit e e2e
+  domain: quality
+  purpose: Padrão nomeado de testid documentado e aplicado, evitando acoplamento a classes/estrutura nos
+    testes.
+  expected_behavior:
+  - Padrão nomeado de testid documentado e aplicado, evitando acoplamento a classes/estrutura nos testes.
+  acceptance_criteria:
+  - Componentes e testes referenciam os mesmos data-testid documentados.
+  base_state: absent
+  status: backlog
+  dependencies: []
+  related: []
+  origin:
+  - repo: eapbuild
+    capability: testid-convention
+    name: data-testid naming convention shared by components and tests (unit + e2e)
+  code:
+  - frontend/src/components/eap/EapTable.vue
+  - frontend/src/views/public/ViewerPortal.vue
+  tests:
+  - e2e/viewer.spec.ts
+  - frontend/src/components/eap/__tests__/EapChatPanel.test.ts
+  docs: []
+  confidence: medium
+- id: FEAT-125
+  name: Harness de integração in-process com fakes de repositório
+  domain: quality
+  purpose: Exercitar o app HTTP in-process sem infra externa, com uma suíte de fakes in-memory para repositórios
+    e fronteiras externas.
+  expected_behavior:
+  - Exercitar o app HTTP in-process sem infra externa, com uma suíte de fakes in-memory para repositórios
+    e fronteiras externas.
+  acceptance_criteria:
+  - Suíte HTTP roda sem Postgres/Redis externos usando fakes.
+  base_state: partial
+  status: backlog
+  dependencies: []
+  related: []
+  origin:
+  - repo: astral_project
+    capability: e2e-inprocess-harness
+    name: Harness e2e HTTP in-process (sem infra externa)
+  - repo: astral_project
+    capability: testutil-fakes
+    name: Suíte de fakes in-memory para repositórios e fronteiras externas
+  - repo: eapbuild
+    capability: eap-narrow-interfaces
+    name: Injeção por interfaces estreitas de uma função para testabilidade dos workers
+  code:
+  - backend/cmd/ai-worker/main.go
+  - backend/cmd/parser-worker/main.go
+  - backend/cmd/server/reconcile_tenant_lister.go
+  tests:
+  - backend/internal/astro/testutil/fake_llm.go
+  - backend/internal/astro/testutil/fake_repos.go
+  - backend/internal/testutil/mocks.go
+  - backend/test/e2e/critical_journey_test.go
+  - backend/test/e2e/http_flow_test.go
+  docs: []
+  confidence: high
+- id: FEAT-126
+  name: Golden files com tolerância numérica e guarda de regeneração
+  domain: quality
+  purpose: Comparar saídas determinísticas contra baselines versionadas com tolerância explícita e bloqueio
+    de regeneração acidental.
+  expected_behavior:
+  - Comparar saídas determinísticas contra baselines versionadas com tolerância explícita e bloqueio de
+    regeneração acidental.
+  acceptance_criteria:
+  - Mudança numérica dentro da tolerância passa; regeneração não autorizada falha o teste.
+  base_state: absent
+  status: backlog
+  dependencies: []
+  related: []
+  origin:
+  - repo: astral_project
+    capability: golden-harness
+    name: Golden files com tolerância numérica e guarda de regeneração
+  - repo: eapbuild
+    capability: eap-snapshot-regression
+    name: Regressão por snapshots de saída com regeneração explícita e aviso no PR
+  code: []
+  tests:
+  - backend/internal/astro/compute/golden_test.go
+  - backend/pkg/parsers/snapshot_regression_test.go
+  - backend/test/integration/critical_flow_test.go
+  docs:
+  - \.github/workflows/parser-snapshots.yml
+  confidence: high
+- id: FEAT-127
+  name: Teste-guarda que executa o construtor de produção e muta o guard
+  domain: quality
+  purpose: Garantir que o teste chama o caminho de produção (não uma cópia) e falha quando a guarda é
+    removida, provando que o teste guarda algo.
+  expected_behavior:
+  - Garantir que o teste chama o caminho de produção (não uma cópia) e falha quando a guarda é removida,
+    provando que o teste guarda algo.
+  acceptance_criteria:
+  - Remover a guarda de produção faz o teste falhar.
+  base_state: absent
+  status: backlog
+  dependencies: []
+  related: []
+  origin:
+  - repo: eapbuild
+    capability: eap-guard-test-discipline
+    name: 'Disciplina de teste-guarda: chamar o construtor de produção e mutar o guard'
+  - repo: umcentavo_monorepo
+    capability: UCM-040
+    name: Disciplina de revisão por rodadas com prova por mutação
+  code: []
+  tests:
+  - backend/cmd/server/catalog_bodylimit_test.go
+  - backend/cmd/server/routes_ref_test.go
+  docs:
+  - .claude/PR_REVIEW_7.md
+  - .claude/WATCHDOG.md
+  - tasks/lessons.md
+  confidence: high
+- id: FEAT-128
+  name: Gate que amarra a versão de prompt/catálogo à chave de cache
+  domain: quality
+  purpose: Teste que falha quando o texto de prompt ou a versão de layout muda sem bump da chave de cache
+    correspondente.
+  expected_behavior:
+  - Teste que falha quando o texto de prompt ou a versão de layout muda sem bump da chave de cache correspondente.
+  acceptance_criteria:
+  - Alterar texto de prompt sem bump de versão falha o gate.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-024
+  related: []
+  origin:
+  - repo: astral_project
+    capability: prompt-version-hash-gate
+    name: Gate de teste que amarra texto de prompt à versão de cache
+  code:
+  - backend/internal/astro/cache/fingerprint.go
+  tests:
+  - backend/internal/astro/application/prompt_version_gate_test.go
+  docs: []
+  confidence: medium
+- id: FEAT-129
+  name: Validade de SQL exportado verificada com EXPLAIN contra schema real
+  domain: quality
+  purpose: Executar EXPLAIN de queries exportadas/relatórios contra o schema real, pegando SQL quebrado
+    fora do caminho tipado.
+  expected_behavior:
+  - Executar EXPLAIN de queries exportadas/relatórios contra o schema real, pegando SQL quebrado fora
+    do caminho tipado.
+  acceptance_criteria:
+  - Query exportada inválida contra o schema real é detectada.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-071
+  related: []
+  origin:
+  - repo: eapbuild
+    capability: eap-sql-explain-test
+    name: Teste de validade de SQL exportado via EXPLAIN contra schema real
+  code:
+  - backend/pkg/metrics/ai_cost.go
+  tests:
+  - backend/migrations_test/ai_cost_query_test.go
+  docs: []
+  confidence: medium
+- id: FEAT-130
+  name: Budget de qualidade de UI versionado
+  domain: quality
+  purpose: Arquivo repo-level declarando orçamentos de qualidade (complexidade, tamanho, contraste, densidade)
+    verificado no CI, em vez de regra só em prosa.
+  expected_behavior:
+  - Arquivo repo-level declarando orçamentos de qualidade (complexidade, tamanho, contraste, densidade)
+    verificado no CI, em vez de regra só em prosa.
+  acceptance_criteria:
+  - Violação de orçamento declarado falha o CI.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-115
+  related: []
+  origin:
+  - repo: umcentavo_monorepo
+    capability: UC-29
+    name: Config de qualidade de UI repo-level (.ui-quality.json)
+  - repo: umcentavo_monorepo
+    capability: UCM-049
+    name: Budget de qualidade de UI (.ui-quality.json)
+  code: []
+  tests: []
+  docs:
+  - .ui-quality.json
+  - .ux-review/UX_REVIEW.md
+  confidence: medium
+- id: FEAT-131
+  name: Cadeia de detecção de código morto (Go e frontend)
+  domain: tooling
+  purpose: Combinar unused/unparam/deadcode no Go com knip/depcheck/oxlint no frontend como alvos de Makefile
+    e lanes de CI.
+  expected_behavior:
+  - Combinar unused/unparam/deadcode no Go com knip/depcheck/oxlint no frontend como alvos de Makefile
+    e lanes de CI.
+  acceptance_criteria:
+  - Símbolo/arquivo/dependência não usada é detectado por alvo de Makefile e por lane de CI.
+  base_state: partial
+  status: backlog
+  dependencies: []
+  related: []
+  origin:
+  - repo: eapbuild
+    capability: eap-deadcode-tooling
+    name: Cadeia de detecção de código morto (golangci unused/unparam + x/tools/deadcode; knip + depcheck
+      no front)
+  - repo: umcentavo_monorepo
+    capability: UC-12
+    name: knip configurado para código morto/arquivos/exports/deps
+  - repo: umcentavo_monorepo
+    capability: UC-42
+    name: Config depcheck para dependências órfãs
+  - repo: umcentavo_monorepo
+    capability: UC-11
+    name: oxlint com orçamento de complexidade e escopo estrito deny-warnings
+  code:
+  - Makefile
+  tests: []
+  docs:
+  - frontend/.depcheckrc.json
+  - frontend/.oxlintrc.json
+  - frontend/knip.json
+  - frontend/package.json
+  confidence: high
+- id: FEAT-132
+  name: golangci-lint endurecido com exceções justificadas
+  domain: tooling
+  purpose: Config de lint v2 com regras ativas e cada exceção acompanhada de justificativa, em vez de
+    desabilitar por padrão.
+  expected_behavior:
+  - Config de lint v2 com regras ativas e cada exceção acompanhada de justificativa, em vez de desabilitar
+    por padrão.
+  acceptance_criteria:
+  - Exceção de lint sem justificativa é rejeitada na revisão.
+  base_state: partial
+  status: backlog
+  dependencies: []
+  related: []
+  origin:
+  - repo: eapbuild
+    capability: eap-golangci-hardened
+    name: golangci-lint v2 endurecido com exceções justificadas
+  code: []
+  tests: []
+  docs:
+  - backend/.golangci.yml
+  confidence: medium
+- id: FEAT-133
+  name: Config de unit tests do frontend com thresholds de cobertura
+  domain: quality
+  purpose: Vitest com happy-dom, setup polyfill, exclusão de e2e e thresholds de cobertura, padronizando
+    smoke tests de invariantes.
+  expected_behavior:
+  - Vitest com happy-dom, setup polyfill, exclusão de e2e e thresholds de cobertura, padronizando smoke
+    tests de invariantes.
+  acceptance_criteria:
+  - Unit tests do frontend rodam com thresholds de cobertura e excluem e2e.
+  base_state: partial
+  status: backlog
+  dependencies: []
+  related: []
+  origin:
+  - repo: astral_project
+    capability: astral-fe-38
+    name: Config de testes unitários Vitest + happy-dom com exclusão de e2e
+  - repo: eapbuild
+    capability: vitest-harness
+    name: 'Vitest harness: happy-dom, setup polyfill, smoke-test convention'
+  - repo: eapbuild
+    capability: smoke-tests-convention
+    name: Smoke suites that pin accessibility and shell invariants
+  code:
+  - frontend/vite.config.ts
+  tests:
+  - frontend/src/components/__tests__/AstroForm.spec.ts
+  - frontend/src/components/shell/__tests__/AppShell.smoke.test.ts
+  - frontend/src/styles/__tests__/tokens.smoke.test.ts
+  - frontend/src/test-setup.ts
+  - frontend/src/views/public/__tests__/ViewerPortal.smoke.test.ts
+  - frontend/src/views/subscriber/__tests__/Upload.smoke.test.ts
+  docs:
+  - frontend/package.json
+  confidence: high
+- id: FEAT-140
+  name: Processo de ADR com gatilhos de reabertura
+  domain: docs
+  purpose: Decisões arquiteturais registradas como ADRs versionados, com contrato vivo e critérios explícitos
+    que obrigam a reabrir a decisão.
+  expected_behavior:
+  - Decisões arquiteturais registradas como ADRs versionados, com contrato vivo e critérios explícitos
+    que obrigam a reabrir a decisão.
+  acceptance_criteria:
+  - Decisão arquitetural nova é registrada como ADR com critério de reabertura.
+  base_state: absent
+  status: backlog
+  dependencies: []
+  related: []
+  origin:
+  - repo: umcentavo_monorepo
+    capability: UCM-047
+    name: Processo de ADR com gatilhos de reabertura + ADR de contratos vivo
+  code: []
+  tests: []
+  docs:
+  - docs/adr/ADR-001-defer-portfolio-share.md
+  - docs/adr/ADR-002-exchange-badge-not-catalog-import.md
+  - docs/adr/ai-assistant-contracts.md
+  confidence: medium
+- id: FEAT-141
+  name: Documento vivo do pipeline com contrato de atualização no mesmo commit
+  domain: docs
+  purpose: Documento canônico do fluxo assíncrono/pipeline que deve ser atualizado no mesmo commit da
+    mudança de contrato.
+  expected_behavior:
+  - Documento canônico do fluxo assíncrono/pipeline que deve ser atualizado no mesmo commit da mudança
+    de contrato.
+  acceptance_criteria:
+  - Mudança de contrato do pipeline altera o documento no mesmo commit.
+  base_state: absent
+  status: backlog
+  dependencies:
+  - FEAT-020
+  related: []
+  origin:
+  - repo: eapbuild
+    capability: eap-pipeline-living-doc
+    name: Documento vivo de pipeline com contrato de atualização no mesmo commit
+  code: []
+  tests: []
+  docs:
+  - docs/PIPELINE.md
+  confidence: medium
+- id: FEAT-142
+  name: Inventário de telas com registro declarado de lacunas
+  domain: docs
+  purpose: Inventário de telas e estados gerado do catálogo, com seção explícita de lacunas conhecidas
+    em vez de silêncio.
+  expected_behavior:
+  - Inventário de telas e estados gerado do catálogo, com seção explícita de lacunas conhecidas em vez
+    de silêncio.
+  acceptance_criteria:
+  - Inventário de telas é gerado do catálogo e declara lacunas conhecidas.
+  base_state: partial
+  status: backlog
+  dependencies:
+  - FEAT-113
+  related:
+  - FEAT-113
+  origin:
+  - repo: umcentavo_monorepo
+    capability: UC-22
+    name: Inventário de telas + registro de lacunas declaradas
+  - repo: astral_project
+    capability: astral-fe-13
+    name: Inventário de rotas/estados como fonte única de verdade compartilhada por docs, testes e seed
+  code:
+  - frontend/src/router/index.ts
+  tests:
+  - frontend/e2e-full/FEATURES.md
+  - frontend/e2e-full/routes.ts
+  docs:
+  - .ux-review/SCREEN_INVENTORY.md
+  - .ux-review/UNRESOLVED_SCREENS.md
+  confidence: high
+- id: FEAT-143
+  name: Artefatos de revisão versionados como fonte de verdade do processo
+  domain: docs
+  purpose: Manter planos, revisões e checklists versionados no repositório, com regra de que o artefato
+    de revisão precede a implementação.
+  expected_behavior:
+  - Manter planos, revisões e checklists versionados no repositório, com regra de que o artefato de revisão
+    precede a implementação.
+  acceptance_criteria:
+  - Plano/revisão da mudança existe versionado antes do código.
+  base_state: partial
+  status: backlog
+  dependencies: []
+  related: []
+  origin:
+  - repo: eapbuild
+    capability: eap-review-pipeline-artifacts
+    name: Artefatos de revisão como fonte de verdade do processo (.claude)
+  code: []
+  tests: []
+  docs:
+  - .claude/FALSE_POSITIVES.md
+  - .claude/IMPROVEMENTS.md
+  - .claude/PR_REVIEW.md
+  - tasks/lessons.md
+  confidence: medium
+- id: FEAT-144
+  name: Makefile como ponto único de operação do projeto
+  domain: dx
+  purpose: Centralizar dev, build, test, lint, deadcode, e2e, seed, bench e security-scan em alvos do
+    Makefile, com agregados usados pelo CI.
+  expected_behavior:
+  - Centralizar dev, build, test, lint, deadcode, e2e, seed, bench e security-scan em alvos do Makefile,
+    com agregados usados pelo CI.
+  acceptance_criteria:
+  - make test/lint/e2e/deadcode executam os mesmos alvos usados pelo CI.
+  base_state: partial
+  status: backlog
+  dependencies:
+  - FEAT-070
+  related: []
+  origin:
+  - repo: eapbuild
+    capability: eap-makefile-entrypoint
+    name: Makefile como ponto único de operação (dev, build, deploy, test, lint, deadcode, bench, security-scan,
+      seed, admin)
+  - repo: umcentavo_monorepo
+    capability: UC-25
+    name: 'Makefile de DX: lint chain, deadcode backend/frontend, e2e-walkthrough, test-scripts'
+  code:
+  - Makefile
+  tests: []
+  docs: []
+  confidence: high
+- id: FEAT-145
+  name: Git hooks com orçamento de tempo explícito (pre-commit rápido / pre-push completo)
+  domain: dx
+  purpose: Lefthook com pre-commit rápido e pre-push executando a suíte relevante, documentando o orçamento
+    e rodando em paralelo.
+  expected_behavior:
+  - Lefthook com pre-commit rápido e pre-push executando a suíte relevante, documentando o orçamento e
+    rodando em paralelo.
+  acceptance_criteria:
+  - Pre-commit termina dentro do orçamento declarado.
+  - Pre-push executa a suíte relevante em paralelo.
+  base_state: partial
+  status: backlog
+  dependencies: []
+  related: []
+  origin:
+  - repo: umcentavo_monorepo
+    capability: UCM-037
+    name: Git hooks com lefthook (pre-commit/pre-push paralelos)
+  - repo: eapbuild
+    capability: eap-lefthook
+    name: Git hooks com lefthook (pre-commit rápido, pre-push com testes)
+  - repo: eapbuild
+    capability: lefthook-hooks
+    name: Lefthook pre-commit/pre-push gates with a documented time budget
+  code: []
+  tests: []
+  docs:
+  - frontend/package.json
+  - lefthook.yml
+  confidence: high
+- id: FEAT-146
+  name: Flags de bypass de dev para integrações externas com guarda de produção
+  domain: dx
+  purpose: Permitir bypass local de auth/créditos/pagamento para desenvolvimento, com guarda que impede
+    ativação em produção.
+  expected_behavior:
+  - Permitir bypass local de auth/créditos/pagamento para desenvolvimento, com guarda que impede ativação
+    em produção.
+  acceptance_criteria:
+  - Bypass funciona em dev e é recusado quando ENV=production.
+  base_state: partial
+  status: backlog
+  dependencies:
+  - FEAT-005
+  related: []
+  origin:
+  - repo: astral_project
+    capability: dev-bypass-flags
+    name: Flags de bypass de dev para auth/créditos/Stripe com guard de produção
+  code:
+  - backend/pkg/config/config.go
+  - backend/pkg/middleware/apikey.go
+  - backend/pkg/middleware/middleware.go
+  tests: []
+  docs: []
+  confidence: medium
+- id: FEAT-147
+  name: Struct de config com defaults, aliases legados e clamp de faixas
+  domain: backend
+  purpose: Centralizar leitura de env com defaults, aliases retrocompatíveis e clamp de valores fora de
+    faixa, eliminando parsing ad-hoc.
+  expected_behavior:
+  - Centralizar leitura de env com defaults, aliases retrocompatíveis e clamp de valores fora de faixa,
+    eliminando parsing ad-hoc.
+  acceptance_criteria:
+  - Variável ausente usa default declarado; valor fora de faixa é clampado.
+  base_state: partial
+  status: backlog
+  dependencies: []
+  related:
+  - FEAT-148
+  origin:
+  - repo: eapbuild
+    capability: eap-config-env-struct
+    name: Struct de configuração com defaults, aliases legados e clamp de valores
+  code:
+  - backend/pkg/config/config.go
+  tests: []
+  docs: []
+  confidence: medium
+- id: FEAT-148
+  name: Hot-swap atômico de dependências configuráveis em runtime
+  domain: backend
+  purpose: Trocar provider/credencial em runtime de forma atômica e segura para concorrência, sem restart,
+    a partir de override em painel.
+  expected_behavior:
+  - Trocar provider/credencial em runtime de forma atômica e segura para concorrência, sem restart, a
+    partir de override em painel.
+  acceptance_criteria:
+  - Alterar credencial/provider no painel aplica sem restart e sem corrida com requests em voo.
+  base_state: partial
+  status: backlog
+  dependencies:
+  - FEAT-147
+  related:
+  - FEAT-054
+  origin:
+  - repo: astral_project
+    capability: runtime-hot-swap
+    name: Hot-swap atômico de dependências runtime-configuráveis
+  - repo: astral_project
+    capability: db-backed-system-config
+    name: Overrides de configuração em DB aplicados no boot + painel admin
+  code:
+  - backend/internal/astro/worker/email.go
+  - backend/internal/handlers/envconfig.go
+  - backend/migrations/033_create_system_config.up.sql
+  - backend/pkg/config/config.go
+  - backend/pkg/runtime/deps.go
+  - backend/pkg/runtime/manager.go
+  tests: []
+  docs: []
+  confidence: medium
+- id: FEAT-149
+  name: Subsistema pronto mas dormente atrás de flag, com plano escrito
+  domain: dx
+  purpose: Padrão para shipar código pronto desligado por flag, com plano documentado de ativação e limpeza,
+    evitando meio-caminho indetectável.
+  expected_behavior:
+  - Padrão para shipar código pronto desligado por flag, com plano documentado de ativação e limpeza,
+    evitando meio-caminho indetectável.
+  acceptance_criteria:
+  - Subsistema desligado não aparece para o usuário, mas existe plano de ativação versionado.
+  base_state: partial
+  status: backlog
+  dependencies: []
+  related: []
+  origin:
+  - repo: eapbuild
+    capability: eap-dormant-subsystem-flag
+    name: Subsistema pronto mas dormente atrás de flag de configuração, com plano escrito
+  code:
+  - backend/cmd/server/main.go
+  - backend/pkg/middleware/tenant.go
+  tests: []
+  docs:
+  - \.claude/WHITELABEL_PLAN.md
+  confidence: medium
+- id: FEAT-150
+  name: Disciplina de deferimento com repro e motivo registrados
+  domain: docs
+  purpose: Todo item adiado registra motivo, repro e gatilho de reabertura, em arquivo curado em vez de
+    backlog informal.
+  expected_behavior:
+  - Todo item adiado registra motivo, repro e gatilho de reabertura, em arquivo curado em vez de backlog
+    informal.
+  acceptance_criteria:
+  - Item adiado tem motivo, repro e gatilho de reabertura registrados.
+  base_state: absent
+  status: backlog
+  dependencies: []
+  related: []
+  origin:
+  - repo: umcentavo_monorepo
+    capability: UCM-042
+    name: Disciplina de deferimento com repro/motivo
+  code: []
+  tests: []
+  docs:
+  - .claude/IMPROVEMENTS.md
+  - lesson.md
+  confidence: medium
+- id: FEAT-018
+  name: Graceful shutdown e lifecycle context para goroutines de fundo
+  domain: backend
+  purpose: Encerrar HTTP e workers com deadline, esperando goroutines de fundo, para permitir restart
+    de serviço sem requisição perdida.
+  expected_behavior:
+  - Encerrar HTTP e workers com deadline, esperando goroutines de fundo, para permitir restart de serviço
+    sem requisição perdida.
+  acceptance_criteria:
+  - SIGTERM encerra o servidor aguardando requests em voo dentro do deadline.
+  - Workers/goroutines de fundo param de forma ordenada e o processo sai com código 0.
+  base_state: partial
+  status: backlog
+  dependencies: []
+  related: []
+  origin:
+  - repo: blueprint
+    capability: graceful-shutdown
+    name: Graceful HTTP shutdown / signal handling
+  - repo: astral_project
+    capability: graceful-lifecycle-ctx
+    name: Lifecycle context para goroutines de fundo
+  - repo: astral_project
+    capability: asynq-observability
+    name: Métrica de profundidade de fila e shutdown gracioso com deadline
+  code:
+  - backend/cmd/server/main.go
+  - backend/pkg/metrics/metrics_asynq.go
+  tests: []
+  docs: []
+  confidence: medium
+- id: FEAT-019
+  name: Taxonomia de erros tipada aplicada em todos os handlers
+  domain: backend
+  purpose: Erros de domínio sentinela convertidos em respostas HTTP por um único ErrorHandler; handlers
+    param de montar mapas de erro inline.
+  expected_behavior:
+  - Erros de domínio sentinela convertidos em respostas HTTP por um único ErrorHandler; handlers param
+    de montar mapas de erro inline.
+  acceptance_criteria:
+  - Handler que retorna erro de domínio sentinela produz o status HTTP correspondente sem montar mapa
+    inline.
+  - Erro inesperado não vaza stack/segredo na resposta.
+  base_state: partial
+  status: backlog
+  dependencies: []
+  related: []
+  origin:
+  - repo: blueprint
+    capability: error-handling
+    name: Central Fiber ErrorHandler + domain sentinel errors
+  code:
+  - backend/cmd/server/main.go
+  - backend/internal/domain/storage.go
+  tests: []
+  docs: []
+  confidence: low
+- id: FEAT-032
+  name: Content-Security-Policy emitida e verificada
+  domain: security
+  purpose: Emitir CSP (report-only primeiro, depois enforce) cobrindo o frontend real, em vez de depender
+    de configuração externa inexistente.
+  expected_behavior:
+  - Emitir CSP (report-only primeiro, depois enforce) cobrindo o frontend real, em vez de depender de
+    configuração externa inexistente.
+  acceptance_criteria:
+  - Resposta HTTP inclui CSP; endpoints e assets reais do app não são bloqueados em modo report-only.
+  base_state: partial
+  status: backlog
+  dependencies: []
+  related: []
+  origin:
+  - repo: blueprint
+    capability: security-headers
+    name: Security headers middleware
+  - repo: astral_project
+    capability: csrf-audit-applog-middlewares
+    name: Stack de middlewares de segurança/observabilidade (CSRF, audit log, app log)
+  code:
+  - backend/pkg/middleware/applog.go
+  - backend/pkg/middleware/audit.go
+  - backend/pkg/middleware/csrf.go
+  - backend/pkg/middleware/security.go
+  tests: []
+  docs: []
+  confidence: medium
+- id: FEAT-160
+  name: 'Fronteira de kit: módulos Go versionados sem dependência de domínio'
+  domain: packaging
+  purpose: 'Definir e materializar a fronteira do que pode virar biblioteca: módulos Go próprios sob backend/kit/
+    com module path e tag semântica, go.work real listando os módulos, e um gate objetivo de elegibilidade
+    (drift > 0, reinventado em >=2 forks, zero import de internal/, config por struct explícita).'
+  expected_behavior:
+  - 'Definir e materializar a fronteira do que pode virar biblioteca: módulos Go próprios sob backend/kit/
+    com module path e tag semântica, go.work real listando os módulos, e um gate objetivo de elegibilidade
+    (drift > 0, reinventado em >=2 forks, zero import de internal/, config por struct explícita).'
+  acceptance_criteria:
+  - 'Existe um go.work com use ./backend e ./kit/* (hoje: só ./backend em 3 dos 4 repos).'
+  - Um pacote só é promovido a kit se satisfizer as 4 regras do gate, registradas no repositório.
+  - Nenhum kit importa backend/internal/** — verificado por comando, não por revisão.
+  base_state: absent
+  status: backlog
+  dependencies: []
+  related: []
+  origin:
+  - repo: blueprint
+    capability: packaging-gate
+    name: Gate de elegibilidade de kit derivado da análise de divergência
+  code:
+  - backend/go.mod
+  - go.work
+  - backend/internal/**
+  - backend/pkg/**
+  - backend/pkg/config/config.go
+  tests: []
+  docs: []
+  confidence: high
+- id: FEAT-161
+  name: 'Piloto de extração: primitivos de drift zero (database, brcode)'
+  domain: packaging
+  purpose: Extrair como primeiro kit os pacotes que sobreviveram byte-idênticos em todos os forks (pkg/database/db.go,
+    redis.go e pkg/pix/brcode.go), validando o pipeline de release e tagging com risco zero.
+  expected_behavior:
+  - Extrair como primeiro kit os pacotes que sobreviveram byte-idênticos em todos os forks (pkg/database/db.go,
+    redis.go e pkg/pix/brcode.go), validando o pipeline de release e tagging com risco zero.
+  acceptance_criteria:
+  - Kit é publicado com tag semântica e consumido por um projeto de teste via go get.
+  - O binário do blueprint passa a importar o kit e o comportamento observável não muda.
+  base_state: absent
+  status: backlog
+  dependencies: []
+  related: []
+  origin:
+  - repo: blueprint
+    capability: drift-zero-packages
+    name: pkg/database e pkg/pix/brcode idênticos em 4/4 repositórios
+  code:
+  - backend/pkg/database/db.go
+  - backend/pkg/database/redis.go
+  - backend/pkg/pix/brcode.go
+  - backend/pkg/database/migrate.go
+  tests: []
+  docs: []
+  confidence: high
+- id: FEAT-165
+  name: Decomposição do middleware em pacotes sem domínio
+  domain: packaging
+  purpose: Separar o middleware em partes com fronteira limpa (rate limit puro, headers, request id, logging)
+    e extrair apenas as que não carregam domínio; hoje middleware é o pacote com maior drift (55 -> 81/69
+    linhas, reescrito em 3 de 3 forks).
+  expected_behavior:
+  - Separar o middleware em partes com fronteira limpa (rate limit puro, headers, request id, logging)
+    e extrair apenas as que não carregam domínio; hoje middleware é o pacote com maior drift (55 -> 81/69
+    linhas, reescrito em 3 de 3 forks).
+  acceptance_criteria:
+  - Cada parte extraída não importa internal/ e recebe autorização/identidade por interface, não por acesso
+    ao modelo de usuário.
+  - Partes que dependem de papel/tenant/auditoria permanecem no shell e isso está documentado.
+  base_state: absent
+  status: backlog
+  dependencies: []
+  related: []
+  origin:
+  - repo: blueprint
+    capability: middleware-drift
+    name: backend/pkg/middleware reescrito em 3/3 forks, sem nenhum arquivo idêntico
+  code:
+  - backend/pkg/middleware/middleware.go
+  - backend/pkg/middleware/ratelimit.go
+  - backend/pkg/middleware/audit.go
+  - backend/pkg/middleware/feature_flags.go
+  - backend/pkg/middleware/applog.go
+  tests: []
+  docs: []
+  confidence: medium
+- id: FEAT-162
+  name: Gerador de projeto novo a partir do shell
+  domain: packaging
+  purpose: Comando que cria um projeto a partir do shell do blueprint (clonando o que é shell e importando
+    os kits), reescrevendo module path e identidade, para que clonar e importar coexistam sem fork manual.
+  expected_behavior:
+  - Comando que cria um projeto a partir do shell do blueprint (clonando o que é shell e importando os
+    kits), reescrevendo module path e identidade, para que clonar e importar coexistam sem fork manual.
+  acceptance_criteria:
+  - '`blueprint new <nome>` produz um projeto que compila e sobe sem edição manual de module path.'
+  - O projeto gerado importa os kits por tag; nenhum kit é copiado para dentro do projeto.
+  base_state: absent
+  status: backlog
+  dependencies: []
+  related: []
+  origin:
+  - repo: blueprint
+    capability: fork-rename-evidence
+    name: Os 4 repositórios têm 4 module paths distintos; o go.work não compartilha nada
+  code:
+  - Makefile
+  - scripts/**
+  - backend/go.mod
+  - frontend/package.json
+  tests: []
+  docs: []
+  confidence: medium
+- id: FEAT-163
+  name: Pacote versionado da lógica de frontend (sem UI)
+  domain: packaging
+  purpose: Publicar como pacote npm a camada de lógica do frontend (services, composables, stores, utils)
+    — cliente de API, feature flags, a11y, formatação — mantendo views e componentes visuais no shell.
+  expected_behavior:
+  - Publicar como pacote npm a camada de lógica do frontend (services, composables, stores, utils) — cliente
+    de API, feature flags, a11y, formatação — mantendo views e componentes visuais no shell.
+  acceptance_criteria:
+  - Pacote publicado consumível por um projeto novo; views continuam copiadas.
+  - Pacote não importa nada de frontend/src/views nem de componentes visuais.
+  base_state: absent
+  status: backlog
+  dependencies: []
+  related: []
+  origin:
+  - repo: blueprint
+    capability: frontend-logic-drift
+    name: utils 1/1 idêntico em 3 forks; stores 2/4; services 1/4 a 3/4 — drift concentrado na lógica
+  code:
+  - frontend/src/services/api.ts
+  - frontend/src/services/featureFlags.ts
+  - frontend/src/composables/**
+  - frontend/src/stores/auth.ts
+  - frontend/src/utils/currency.ts
+  tests: []
+  docs: []
+  confidence: medium
+- id: FEAT-164
+  name: Kit agnóstico de linguagem para harnesses e specs
+  domain: packaging
+  purpose: 'Versionar como kit consumível por qualquer stack os artefatos que foram reinventados independentemente
+    em 3 forks: catálogo de telas, contrato de helpers e2e e convenção de testid, contrato de design system
+    e processo de ADR.'
+  expected_behavior:
+  - 'Versionar como kit consumível por qualquer stack os artefatos que foram reinventados independentemente
+    em 3 forks: catálogo de telas, contrato de helpers e2e e convenção de testid, contrato de design system
+    e processo de ADR.'
+  acceptance_criteria:
+  - Um projeto novo consome o catálogo e os helpers por versão, sem copiar arquivos.
+  - O kit não depende de runtime específico além do Node.
+  base_state: absent
+  status: backlog
+  dependencies: []
+  related: []
+  origin:
+  - repo: blueprint
+    capability: harness-reinvention
+    name: Catálogo de telas + captura determinística reinventados por astral e umcentavo; helpers e2e
+      por eapbuild
+  code:
+  - e2e/**
+  - .ux-review/**
+  - frontend/DESIGN.md
+  tests: []
+  docs: []
+  confidence: medium
+domains:
+- ai
+- api
+- auth
+- backend
+- ci
+- docs
+- dx
+- email
+- frontend
+- infra
+- observability
+- packaging
+- quality
+- security
+- storage
+- tooling

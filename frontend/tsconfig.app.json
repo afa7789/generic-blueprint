@@ -2,7 +2,9 @@
   "extends": "@vue/tsconfig/tsconfig.dom.json",
   "compilerOptions": {
     "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.app.tsbuildinfo",
-    "types": ["vite/client"],
+    // `node` is required by the __tests__ suites under src, which this project
+    // type-checks: they read source assets from disk with node builtins.
+    "types": ["vite/client", "node"],
 
     /* Linting */
     "noUnusedLocals": true,

@@ -2,9 +2,13 @@
   <div class="checkout-page">
     <h1>Checkout</h1>
 
-    <div v-if="cart.items.length === 0" class="empty">
-      Your cart is empty. <router-link to="/store">Go shopping</router-link>
-    </div>
+    <EmptyState
+      v-if="cart.items.length === 0"
+      title="Your cart is empty."
+      icon="fa-cart-shopping"
+    >
+      <router-link to="/store">Go shopping</router-link>
+    </EmptyState>
 
     <div v-else class="checkout-layout">
       <form @submit.prevent="placeOrder" class="checkout-form">
@@ -38,9 +42,11 @@
 
         <section class="form-section">
           <h2>Payment Method</h2>
-          <p v-if="paymentMethods.length === 0" class="empty-payment">
-            No payment methods are available right now.
-          </p>
+          <EmptyState
+            v-if="paymentMethods.length === 0"
+            title="No payment methods are available right now."
+            icon="fa-credit-card"
+          />
           <div v-else class="payment-options">
             <label
               v-for="method in paymentMethods"
@@ -186,7 +192,8 @@ import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import QRCode from 'qrcode'
 import { loadStripe, type Stripe, type StripeElements } from '@stripe/stripe-js'
-import { api } from '../../services/api'
+import { api, API_URL } from '../../services/api'
+import EmptyState from '../../components/common/EmptyState.vue'
 import { fetchFeatureFlags, isFeatureEnabled } from '../../services/featureFlags'
 import { formatCurrency } from '../../utils/currency'
 import { useCartStore } from '../../stores/cart'
@@ -265,7 +272,6 @@ async function uploadReceipt() {
   try {
     const formData = new FormData()
     formData.append('receipt', receiptFile.value)
-    const API_URL = import.meta.env.VITE_API_URL ?? ''
     const res = await fetch(`${API_URL}/api/v1/payments/pix/${orderResult.value.orderId}/receipt`, {
       method: 'POST',
       credentials: 'include',
@@ -296,7 +302,10 @@ async function loadSavedCards() {
   }
 }
 
-function readDesignToken(name: string, fallback: string): string {
+// Stripe renders the payment fields in its own iframe, so it needs resolved
+// values, not var() references. tokens.css defines every token at :root, so the
+// fallback only applies outside a browser.
+function readDesignToken(name: string, fallback = ''): string {
   if (typeof window === 'undefined') return fallback
   const v = getComputedStyle(document.documentElement).getPropertyValue(name).trim()
   return v || fallback
@@ -309,10 +318,10 @@ async function mountStripeElements(clientSecret: string) {
     appearance: {
       theme: 'stripe',
       variables: {
-        colorPrimary: readDesignToken('--accent', '#2563eb'),
-        colorBackground: readDesignToken('--bg', '#ffffff'),
-        colorText: readDesignToken('--text-h', '#0f172a'),
-        colorDanger: '#dc2626',
+        colorPrimary: readDesignToken('--color-accent'),
+        colorBackground: readDesignToken('--color-surface'),
+        colorText: readDesignToken('--color-text-heading'),
+        colorDanger: readDesignToken('--color-danger'),
         fontFamily: 'system-ui, sans-serif',
         borderRadius: '6px',
       },
@@ -506,16 +515,6 @@ async function placeOrder() {
   margin: 0 auto;
 }
 
-.empty {
-  padding: 40px;
-  text-align: center;
-  color: var(--text);
-}
-
-.empty a {
-  color: var(--accent);
-}
-
 .checkout-layout {
   display: grid;
   grid-template-columns: 1fr 320px;
@@ -541,16 +540,7 @@ async function placeOrder() {
 }
 
 .form-group {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
   flex: 1;
-}
-
-.form-group label {
-  font-size: 14px;
-  color: var(--text);
-  font-weight: 500;
 }
 
 .form-row {
@@ -564,29 +554,24 @@ async function placeOrder() {
   grid-template-columns: 2fr 1fr 1fr;
 }
 
-.form-group {
-  margin-bottom: 16px;
-}
-
 .input {
   padding: 10px 12px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: 6px;
-  background: var(--bg);
-  color: var(--text-h);
+  background: var(--color-surface);
+  color: var(--color-text-heading);
   font-size: 14px;
   width: 100%;
   box-sizing: border-box;
 }
 
 .input:focus {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--color-accent);
   outline-offset: -1px;
 }
 
-.empty-payment,
 .payment-note {
-  color: var(--text);
+  color: var(--color-text);
   font-size: 14px;
 }
 
@@ -601,44 +586,23 @@ async function placeOrder() {
   align-items: center;
   gap: 10px;
   padding: 12px 16px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: 6px;
   cursor: pointer;
   transition: border-color 0.2s;
 }
 
 .payment-option.selected {
-  border-color: var(--accent);
-  background: var(--accent-bg);
-}
-
-.btn {
-  padding: 12px 24px;
-  border-radius: 6px;
-  border: none;
-  cursor: pointer;
-  font-size: 16px;
-  font-weight: 500;
-  transition: box-shadow 0.2s;
+  border-color: var(--color-accent);
+  background: var(--color-accent-bg);
 }
 
 .btn-primary {
-  background: var(--accent);
-  color: white;
   width: 100%;
 }
 
-.btn-primary:hover:not(:disabled) {
-  box-shadow: var(--shadow);
-}
-
-.btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
 .order-summary {
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: 8px;
   padding: 20px;
 }
@@ -651,12 +615,12 @@ async function placeOrder() {
   display: flex;
   justify-content: space-between;
   font-size: 14px;
-  color: var(--text);
+  color: var(--color-text);
   margin-bottom: 8px;
 }
 
 .summary-divider {
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--color-border);
   margin: 12px 0;
 }
 
@@ -665,44 +629,35 @@ async function placeOrder() {
   justify-content: space-between;
   margin-bottom: 8px;
   font-size: 14px;
-  color: var(--text);
+  color: var(--color-text);
 }
 
 .summary-line.discount {
-  color: #22c55e;
+  color: var(--color-success);
 }
 
 .summary-line.total {
   font-weight: 700;
   font-size: 16px;
-  color: var(--text-h);
-  border-top: 1px solid var(--border);
+  color: var(--color-text-heading);
+  border-top: 1px solid var(--color-border);
   padding-top: 8px;
   margin-top: 4px;
 }
 
-.error {
-  color: #ef4444;
-  padding: 12px;
-  border: 1px solid #ef4444;
-  border-radius: 6px;
-  margin-bottom: 16px;
-  font-size: 14px;
-}
-
 .payment-result {
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: 8px;
   padding: 20px;
   margin-bottom: 16px;
   font-size: 14px;
-  color: var(--text);
+  color: var(--color-text);
 }
 
 .pix-title {
   font-weight: 600;
   font-size: 16px;
-  color: var(--text-h);
+  color: var(--color-text-heading);
   margin-bottom: 12px;
 }
 
@@ -715,14 +670,8 @@ async function placeOrder() {
 .pix-qr-img {
   width: 256px;
   height: 256px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: 8px;
-}
-
-.btn-secondary {
-  background: var(--code-bg);
-  color: var(--text-h);
-  border: 1px solid var(--border);
 }
 
 .pix-copy {
@@ -731,19 +680,19 @@ async function placeOrder() {
 
 .pix-qr {
   padding: 24px;
-  border: 2px dashed var(--border);
+  border: 2px dashed var(--color-border);
   border-radius: 8px;
   text-align: center;
-  color: var(--text);
+  color: var(--color-text);
   margin-bottom: 12px;
 }
 
 .pix-txid {
-  color: var(--text);
+  color: var(--color-text);
 }
 
 .mono {
-  font-family: var(--mono);
+  font-family: var(--font-mono);
   font-size: 13px;
 }
 
@@ -756,7 +705,7 @@ async function placeOrder() {
 .receipt-upload h4 {
   margin-bottom: 10px;
   font-size: 14px;
-  color: var(--text-h);
+  color: var(--color-text-heading);
 }
 
 .receipt-button {
@@ -764,7 +713,7 @@ async function placeOrder() {
 }
 
 .receipt-error {
-  color: #ef4444;
+  color: var(--color-danger);
   font-size: 13px;
   margin-top: 8px;
 }
@@ -772,20 +721,20 @@ async function placeOrder() {
 .receipt-success {
   margin-top: 16px;
   padding: 16px;
-  border: 1px solid #22c55e;
+  border: 1px solid var(--color-success);
   border-radius: 6px;
-  background: rgba(34, 197, 94, 0.05);
+  background: var(--color-success-bg);
 }
 
 .receipt-success-title {
-  color: #22c55e;
+  color: var(--color-success);
   font-weight: 600;
 }
 
 .stripe-title {
   font-weight: 600;
   font-size: 16px;
-  color: var(--text-h);
+  color: var(--color-text-heading);
   margin-bottom: 12px;
 }
 
@@ -801,15 +750,15 @@ async function placeOrder() {
   align-items: center;
   gap: 12px;
   padding: 10px 14px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: 6px;
   cursor: pointer;
   font-size: 14px;
 }
 
 .saved-card.selected {
-  border-color: var(--accent);
-  background: var(--accent-bg, rgba(37, 99, 235, 0.05));
+  border-color: var(--color-accent);
+  background: var(--color-accent-bg);
 }
 
 .saved-card-brand {
@@ -820,12 +769,12 @@ async function placeOrder() {
 
 .saved-card-number {
   flex: 1;
-  font-family: var(--mono, monospace);
+  font-family: var(--font-mono, monospace);
 }
 
 .saved-card-exp {
   font-size: 13px;
-  color: var(--text);
+  color: var(--color-text);
 }
 
 .stripe-element {
@@ -838,6 +787,6 @@ async function placeOrder() {
   gap: 8px;
   margin-bottom: 16px;
   font-size: 14px;
-  color: var(--text);
+  color: var(--color-text);
 }
 </style>

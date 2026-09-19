@@ -2,6 +2,8 @@
 import { ref, onMounted, computed } from 'vue'
 import { api } from '../../services/api'
 import HelperBox from '../../components/admin/HelperBox.vue'
+import EmptyState from '../../components/common/EmptyState.vue'
+import { formatDate } from '../../utils/format'
 
 interface WaitlistEntry {
   id: string
@@ -84,10 +86,15 @@ onMounted(load)
           <td class="email">{{ entry.email }}</td>
           <td>{{ entry.name || '—' }}</td>
           <td>{{ entry.source || '—' }}</td>
-          <td>{{ new Date(entry.created_at).toLocaleDateString() }}</td>
+          <td>{{ formatDate(entry.created_at) }}</td>
         </tr>
         <tr v-if="filtered.length === 0">
-          <td colspan="4" class="empty">{{ search ? 'No matches' : 'No waitlist entries yet' }}</td>
+          <td colspan="4">
+            <EmptyState
+              :title="search ? 'No matches' : 'No waitlist entries yet'"
+              icon="fa-user-clock"
+            />
+          </td>
         </tr>
       </tbody>
     </table>
@@ -108,7 +115,7 @@ h2 { margin: 0; }
 
 .count {
   font-weight: 400;
-  color: var(--text);
+  color: var(--color-text);
   font-size: 18px;
 }
 
@@ -120,31 +127,12 @@ h2 { margin: 0; }
 
 .search {
   padding: 8px 12px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: 6px;
   font-size: 13px;
-  background: var(--bg);
-  color: var(--text-h);
+  background: var(--color-surface);
+  color: var(--color-text-heading);
   width: 200px;
-}
-
-.btn {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 16px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg);
-  color: var(--text-h);
-  cursor: pointer;
-  font-size: 13px;
-  white-space: nowrap;
-}
-
-.btn:disabled {
-  opacity: 0.4;
-  cursor: default;
 }
 
 table {
@@ -155,38 +143,25 @@ table {
 th, td {
   padding: 10px 12px;
   text-align: left;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--color-border);
   font-size: 14px;
 }
 
 th {
   font-weight: 500;
-  color: var(--text);
+  color: var(--color-text);
   font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.05em;
 }
 
 .email {
-  font-family: var(--mono);
+  font-family: var(--font-mono);
   font-size: 13px;
 }
 
-.empty {
-  text-align: center;
-  color: var(--text);
-  padding: 32px;
-  font-style: italic;
-}
-
-.error {
-  color: #ef4444;
-  margin-bottom: 12px;
-  font-size: 14px;
-}
-
 .status {
-  color: var(--text);
+  color: var(--color-text);
   padding: 20px 0;
 }
 </style>

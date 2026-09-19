@@ -1,0 +1,30 @@
+{
+  // Build config of the published package. It compiles the four logic layers of
+  // the app (services, composables, stores, utils) into dist/ — the visual shell
+  // (views, components, assets, router, styles) is deliberately not included, so
+  // it cannot leak into the published surface.
+  "extends": "@vue/tsconfig/tsconfig.dom.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "allowImportingTsExtensions": false,
+    "declaration": true,
+    "emitDeclarationOnly": false,
+    "sourceMap": false,
+    "outDir": "./dist",
+    "rootDir": "../../src",
+    "types": ["vite/client"],
+
+    /* Same linting bar as the app (tsconfig.app.json). */
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "erasableSyntaxOnly": true,
+    "noFallthroughCasesInSwitch": true
+  },
+  "include": [
+    "../../src/services/**/*.ts",
+    "../../src/composables/**/*.ts",
+    "../../src/stores/**/*.ts",
+    "../../src/utils/**/*.ts"
+  ],
+  "exclude": ["../../src/**/__tests__/**"]
+}

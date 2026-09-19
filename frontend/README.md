@@ -39,7 +39,6 @@ Ative/desative módulos via variáveis de ambiente:
 
 - Vue 3 + Vite + TypeScript
 - Pinia (state management)
-- Dexie (IndexedDB offline)
 - VitePWA (Workbox)
 - Sass
 

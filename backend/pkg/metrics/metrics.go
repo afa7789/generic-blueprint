@@ -74,4 +74,37 @@ var (
 		Name: "blueprint_errors_total",
 		Help: "Total application errors",
 	}, []string{"source"})
+
+	// Cron scheduler. A run the overlap guard or the failure backoff refused is
+	// counted here under its own status, so a job that silently stops running is
+	// visible next to the runs that happened.
+	CronJobRunsTotal = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "blueprint_cron_job_runs_total",
+		Help: "Total cron job executions by handler and outcome",
+	}, []string{"handler", "status"}) // success, failed, skipped_overlap, skipped_backoff
+
+	CronJobDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
+		Name:    "blueprint_cron_job_duration_seconds",
+		Help:    "Cron job execution duration",
+		Buckets: prometheus.DefBuckets,
+	}, []string{"handler"})
+
+	// Materialized view refresh (FEAT-035): the outcome of every attempt per
+	// view, including the two skips, plus the age of the last snapshot that was
+	// actually rebuilt.
+	MatviewRefreshTotal = promauto.NewCounterVec(prometheus.CounterOpts{
+		Name: "blueprint_matview_refresh_total",
+		Help: "Materialized view refresh attempts by view and outcome",
+	}, []string{"view", "status"}) // refreshed, fresh, locked, failed
+
+	MatviewRefreshDuration = promauto.NewHistogramVec(prometheus.HistogramOpts{
+		Name:    "blueprint_matview_refresh_duration_seconds",
+		Help:    "Materialized view refresh duration",
+		Buckets: prometheus.DefBuckets,
+	}, []string{"view"})
+
+	MatviewLastSuccess = promauto.NewGaugeVec(prometheus.GaugeOpts{
+		Name: "blueprint_matview_last_success_timestamp_seconds",
+		Help: "Unix timestamp of the last successful refresh per materialized view",
+	}, []string{"view"})
 )

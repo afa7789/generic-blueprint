@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "rules": [
+    {
+      "id": "anonymous-session-probe-401",
+      "reason": "O bootstrap do SPA chama GET /api/v1/auth/me antes de existir cookie; o 401 dispara o refresh, que também responde 401. Para o visitante essas duas respostas são o comportamento esperado.",
+      "match": {
+        "role": "visitor",
+        "category": "http",
+        "status": 401,
+        "urlIncludes": "/api/v1/auth/"
+      }
+    },
+    {
+      "id": "brand-kit-disabled-404",
+      "reason": "O tema (GET /api/v1/brand-kit) é buscado no bootstrap de toda página, mas o endpoint está atrás de RequireFeature('brand_kit_enabled'), desligada no stack de dev ⇒ 404 esperado. A regra só vale enquanto a flag estiver desligada; ligar a flag e ainda ver 404 faz o achado voltar a ser reportado.",
+      "match": {
+        "category": "http",
+        "status": 404,
+        "urlIncludes": "/api/v1/brand-kit",
+        "featureFlagDisabled": "brand_kit_enabled"
+      }
+    }
+  ]
+}

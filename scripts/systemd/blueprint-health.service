@@ -1,16 +1,45 @@
 [Unit]
 Description=Blueprint Health Monitor
-After=network.target
+Documentation=https://github.com/afa/blueprint
+# The monitor probes the API over HTTP, so it comes after it and after the
+# network is usable. It is not required for the API to serve traffic.
+After=network-online.target blueprint-api.service
+Wants=network-online.target
+PartOf=blueprint-api.service
 
 [Service]
 Type=simple
 User=blueprint
 Group=blueprint
-WorkingDirectory=/opt/blueprint/health
+WorkingDirectory=/opt/blueprint
 EnvironmentFile=/opt/blueprint/.env.production
-ExecStart=/opt/blueprint/health/blueprint-health
+ExecStart=/opt/blueprint/current/bin/blueprint-health
 Restart=always
 RestartSec=5
+
+# Hardening: the monitor only makes outbound HTTP calls; it needs no writable
+# path on the host beyond a private /tmp.
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ReadWritePaths=
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
 
 [Install]
 WantedBy=multi-user.target

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strings"
 
 	"github.com/afa/blueprint/backend/internal/domain"
 	"github.com/afa/blueprint/backend/pkg/config"
@@ -18,17 +19,52 @@ type PaymentHandler struct {
 	orders  domain.OrderRepository
 	users   domain.UserRepository
 	pixCfg  domain.PixConfigRepository
-	cfg     *config.Config
 	storage domain.Storage
+	// store is the live configuration, never a boot-time copy: every request
+	// takes one Snapshot() at the top, so a panel edit applies to the next
+	// request without a restart while a request in flight keeps a single
+	// consistent configuration.
+	store *config.Store
 }
 
-func NewPaymentHandler(orders domain.OrderRepository, users domain.UserRepository, pixCfg domain.PixConfigRepository, cfg *config.Config, storage domain.Storage) *PaymentHandler {
-	return &PaymentHandler{orders: orders, users: users, pixCfg: pixCfg, cfg: cfg, storage: storage}
+func NewPaymentHandler(orders domain.OrderRepository, users domain.UserRepository, pixCfg domain.PixConfigRepository, store *config.Store, storage domain.Storage) *PaymentHandler {
+	return &PaymentHandler{orders: orders, users: users, pixCfg: pixCfg, store: store, storage: storage}
 }
 
 type createPaymentRequest struct {
 	OrderID string `json:"order_id"`
 }
+
+// authorizeOrder enforces the ownership invariant every payment route that
+// takes an order id shares: an order whose stored owner is unset, or is
+// someone other than the caller, is not payable. One boundary, so a new
+// payment route cannot reintroduce the IDOR by forgetting the check.
+func authorizeOrder(order *domain.Order, userID string) error {
+	if order.UserID == nil || *order.UserID != userID {
+		return domain.ErrForbidden
+	}
+	return nil
+}
+
+// Provider configuration errors: the body tells the operator what is missing.
+var (
+	errStripePaymentNotConfigured = newHTTPError(fiber.StatusServiceUnavailable, "stripe not configured", fiber.Map{
+		"env_required": "STRIPE_KEY, STRIPE_PUBLISHABLE_KEY",
+	})
+	errPixNotConfigured = newHTTPError(fiber.StatusServiceUnavailable, "PIX not configured", fiber.Map{
+		"env_required": "Configure PIX in Admin > Payments",
+	})
+	// errStripeWebhookNotConfigured fails the webhook closed: with no signing
+	// secret stripe-go would validate against an empty HMAC key, which anyone
+	// can compute, and the public route would accept forged events.
+	errStripeWebhookNotConfigured = newHTTPError(fiber.StatusServiceUnavailable, "stripe webhook not configured", fiber.Map{
+		"env_required": "STRIPE_WEBHOOK_SECRET",
+	})
+)
+
+// stripeCurrency is the currency every Stripe charge is created in; a webhook
+// delivery naming any other currency is not this deployment's payment.
+const stripeCurrency = "brl"
 
 type createStripePaymentRequest struct {
 	OrderID         string  `json:"order_id" binding:"required"`
@@ -45,11 +81,9 @@ type createStripePaymentRequest struct {
 // @Success     200 {object} map[string]interface{}
 // @Router      /payments/stripe [post]
 func (h *PaymentHandler) CreateStripePayment(c *fiber.Ctx) error {
-	if h.cfg.StripeKey == "" || h.cfg.StripePublishableKey == "" {
-		return c.Status(fiber.StatusServiceUnavailable).JSON(fiber.Map{
-			"error":        "stripe not configured",
-			"env_required": "STRIPE_KEY, STRIPE_PUBLISHABLE_KEY",
-		})
+	cfg := h.store.Snapshot()
+	if cfg.StripeKey == "" || cfg.StripePublishableKey == "" {
+		return errStripePaymentNotConfigured
 	}
 
 	var req createStripePaymentRequest
@@ -59,32 +93,32 @@ func (h *PaymentHandler) CreateStripePayment(c *fiber.Ctx) error {
 
 	userID, _ := c.Locals("user_id").(string)
 	if userID == "" {
-		return fiber.NewError(fiber.StatusUnauthorized, "authentication required")
+		return domain.ErrUnauthorized
 	}
 
 	order, err := h.orders.FindByID(c.Context(), req.OrderID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusNotFound, "order not found")
+		return domain.ErrNotFound
 	}
 	if order.Status != "pending" {
 		return fiber.NewError(fiber.StatusBadRequest, "order is not pending")
 	}
-	if order.UserID == nil || *order.UserID != userID {
-		return fiber.NewError(fiber.StatusForbidden, "not your order")
+	if err := authorizeOrder(order, userID); err != nil {
+		return err
 	}
 
 	user, err := h.users.FindByID(c.Context(), userID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusNotFound, "user not found")
+		return domain.ErrNotFound
 	}
 	customerID, err := GetOrCreateStripeCustomer(c.Context(), h.users, user)
 	if err != nil {
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{"error": "failed to provision stripe customer"})
+		return err
 	}
 
 	params := &stripe.PaymentIntentParams{
 		Amount:   stripe.Int64(int64(order.Total * 100)),
-		Currency: stripe.String("brl"),
+		Currency: stripe.String(stripeCurrency),
 		Customer: stripe.String(customerID),
 		AutomaticPaymentMethods: &stripe.PaymentIntentAutomaticPaymentMethodsParams{
 			Enabled: stripe.Bool(true),
@@ -97,12 +131,12 @@ func (h *PaymentHandler) CreateStripePayment(c *fiber.Ctx) error {
 		params.PaymentMethod = stripe.String(*req.PaymentMethodID)
 		params.Confirm = stripe.Bool(true)
 		params.OffSession = stripe.Bool(false)
-		params.ReturnURL = stripe.String(h.cfg.FrontendURL + "/store/orders?payment=success&order=" + order.ID)
+		params.ReturnURL = stripe.String(cfg.FrontendURL + "/store/orders?payment=success&order=" + order.ID)
 	}
 
 	pi, err := paymentintent.New(params)
 	if err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "failed to create payment intent: "+err.Error())
+		return err
 	}
 
 	if err := h.orders.UpdatePayment(c.Context(), order.ID, "stripe", pi.ID); err != nil {
@@ -111,7 +145,7 @@ func (h *PaymentHandler) CreateStripePayment(c *fiber.Ctx) error {
 
 	return c.JSON(fiber.Map{
 		"client_secret":     pi.ClientSecret,
-		"publishable_key":   h.cfg.StripePublishableKey,
+		"publishable_key":   cfg.StripePublishableKey,
 		"payment_intent_id": pi.ID,
 		"status":            string(pi.Status),
 	})
@@ -125,12 +159,18 @@ func (h *PaymentHandler) CreateStripePayment(c *fiber.Ctx) error {
 // @Success     200 {object} map[string]interface{}
 // @Router      /payments/stripe/webhook [post]
 func (h *PaymentHandler) StripeWebhook(c *fiber.Ctx) error {
+	// One snapshot for the whole request: the secret that validates this
+	// delivery cannot change halfway through it.
+	cfg := h.store.Snapshot()
+	if cfg.StripeWebhookSecret == "" {
+		return errStripeWebhookNotConfigured
+	}
 	payload := c.Body()
 	sigHeader := c.Get("Stripe-Signature")
 
-	event, err := webhook.ConstructEvent(payload, sigHeader, h.cfg.StripeWebhookSecret)
+	event, err := webhook.ConstructEvent(payload, sigHeader, cfg.StripeWebhookSecret)
 	if err != nil {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{"error": "invalid signature"})
+		return fiber.NewError(fiber.StatusBadRequest, "invalid signature")
 	}
 
 	switch event.Type {
@@ -141,6 +181,12 @@ func (h *PaymentHandler) StripeWebhook(c *fiber.Ctx) error {
 		}
 		order, err := h.orders.FindByPaymentID(c.Context(), pi)
 		if err != nil {
+			return c.SendStatus(fiber.StatusOK)
+		}
+		// The signature proves Stripe sent the delivery, not that it is the
+		// charge this order was created for: a delivery whose amount or
+		// currency disagrees with the order is acknowledged and ignored.
+		if !paymentMatchesOrder(order, event) {
 			return c.SendStatus(fiber.StatusOK)
 		}
 		_ = h.orders.UpdateStatus(c.Context(), order.ID, "paid")
@@ -159,6 +205,34 @@ func (h *PaymentHandler) StripeWebhook(c *fiber.Ctx) error {
 	return c.SendStatus(fiber.StatusOK)
 }
 
+// paymentMatchesOrder reports whether a payment_intent delivery settles the
+// order it names. The event body is only as trustworthy as the signature that
+// covers it, so the amount (minor unit) and currency must agree with what the
+// order was charged before it can be marked paid.
+func paymentMatchesOrder(order *domain.Order, event stripe.Event) bool {
+	amount, ok := eventAmountMinorUnit(event)
+	if !ok {
+		return false
+	}
+	currency, ok := event.Data.Object["currency"].(string)
+	if !ok || !strings.EqualFold(currency, stripeCurrency) {
+		return false
+	}
+	return amount == int64(order.Total*100)
+}
+
+// eventAmountMinorUnit reads the settled amount in the minor unit. A succeeded
+// intent reports the amount actually received in amount_received; amount is the
+// fallback for deliveries that omit it.
+func eventAmountMinorUnit(event stripe.Event) (int64, bool) {
+	for _, key := range []string{"amount_received", "amount"} {
+		if v, ok := event.Data.Object[key].(float64); ok {
+			return int64(v), true
+		}
+	}
+	return 0, false
+}
+
 // CreatePixPayment godoc
 // @Summary     Create a PIX payment
 // @Tags        Payments
@@ -173,27 +247,32 @@ func (h *PaymentHandler) CreatePixPayment(c *fiber.Ctx) error {
 		return fiber.NewError(fiber.StatusBadRequest, "order_id required")
 	}
 
+	userID, _ := c.Locals("user_id").(string)
+	if userID == "" {
+		return domain.ErrUnauthorized
+	}
+
 	order, err := h.orders.FindByID(c.Context(), req.OrderID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusNotFound, "order not found")
+		return domain.ErrNotFound
 	}
 	if order.Status != "pending" {
 		return fiber.NewError(fiber.StatusBadRequest, "order is not pending")
 	}
+	if err := authorizeOrder(order, userID); err != nil {
+		return err
+	}
 
 	pixCfg, err := h.pixCfg.Get(c.Context())
 	if err != nil || pixCfg.PixKey == "" {
-		return c.Status(503).JSON(fiber.Map{
-			"error":        "PIX not configured",
-			"env_required": "Configure PIX in Admin > Payments",
-		})
+		return errPixNotConfigured
 	}
 
 	txID := fmt.Sprintf("TX_%s", order.ID)
 	paymentMethod := "pix_manual"
 
 	if err := h.orders.UpdatePayment(c.Context(), order.ID, paymentMethod, txID); err != nil {
-		return fiber.NewError(fiber.StatusInternalServerError, "failed to update payment: "+err.Error())
+		return err
 	}
 
 	brcode := pix.GeneratePayload(pixCfg.PixKey, pixCfg.Beneficiary, pixCfg.City, int64(order.Total*100))
@@ -217,7 +296,7 @@ func (h *PaymentHandler) CreatePixPayment(c *fiber.Ctx) error {
 func (h *PaymentHandler) GetPixConfig(c *fiber.Ctx) error {
 	cfg, err := h.pixCfg.Get(c.Context())
 	if err != nil {
-		return c.Status(500).JSON(fiber.Map{"error": "failed to get PIX config"})
+		return err
 	}
 	return c.JSON(cfg)
 }
@@ -232,7 +311,7 @@ func (h *PaymentHandler) GetPixConfig(c *fiber.Ctx) error {
 func (h *PaymentHandler) UpdatePixConfig(c *fiber.Ctx) error {
 	var cfg domain.PixConfig
 	if err := c.BodyParser(&cfg); err != nil {
-		return c.Status(400).JSON(fiber.Map{"error": "invalid request"})
+		return domain.ErrInvalidInput
 	}
 	if len(cfg.Beneficiary) > 25 {
 		cfg.Beneficiary = cfg.Beneficiary[:25]
@@ -241,7 +320,7 @@ func (h *PaymentHandler) UpdatePixConfig(c *fiber.Ctx) error {
 		cfg.City = cfg.City[:15]
 	}
 	if err := h.pixCfg.Update(c.Context(), &cfg); err != nil {
-		return c.Status(500).JSON(fiber.Map{"error": "failed to update PIX config"})
+		return err
 	}
 	return c.JSON(cfg)
 }
@@ -260,10 +339,14 @@ func (h *PaymentHandler) UploadPixReceipt(c *fiber.Ctx) error {
 
 	order, err := h.orders.FindByID(c.Context(), orderID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusNotFound, "order not found")
+		return domain.ErrNotFound
 	}
-	if order.UserID != nil && *order.UserID != userID {
-		return fiber.NewError(fiber.StatusForbidden, "not your order")
+	// Same boundary as every other payment route: orders.user_id is nullable
+	// (004_create_store.up.sql, ON DELETE SET NULL), so a nil owner is a
+	// system/orphaned order that no caller may act on. authorizeOrder refuses
+	// nil owners; do not widen that here.
+	if err := authorizeOrder(order, userID); err != nil {
+		return err
 	}
 	if order.PaymentMethod == nil || *order.PaymentMethod != "pix_manual" {
 		return fiber.NewError(fiber.StatusBadRequest, "not a PIX manual order")
@@ -307,7 +390,7 @@ func (h *PaymentHandler) ApprovePixPayment(c *fiber.Ctx) error {
 	orderID := c.Params("id")
 	order, err := h.orders.FindByID(c.Context(), orderID)
 	if err != nil {
-		return fiber.NewError(fiber.StatusNotFound, "order not found")
+		return domain.ErrNotFound
 	}
 
 	if err := h.orders.UpdateStatus(c.Context(), orderID, "paid"); err != nil {

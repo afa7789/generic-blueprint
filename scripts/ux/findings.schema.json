@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://blueprint/scripts/ux/findings.schema.json",
+  "title": "Journey recorder finding report",
+  "description": "Relatório por papel produzido por e2e/recorder. Categorias e severidades são o contrato estável consumido pelo registro de falsos positivos.",
+  "$defs": {
+    "role": { "enum": ["visitor", "user", "operator", "admin"] },
+    "category": {
+      "enum": ["console", "request", "http", "empty", "missing", "action", "permission"],
+      "description": "console: erro de console/pageerror · request: falha de rede/navegação · http: resposta >=400 · empty: tela em branco · missing: rota esperada que não resolveu · action: interação dirigida que falhou · permission: rota protegida que passou"
+    },
+    "severity": { "enum": ["critical", "high", "medium", "low"] },
+    "finding": {
+      "type": "object",
+      "required": ["id", "category", "severity", "role", "route", "kind", "message"],
+      "properties": {
+        "id": { "type": "string", "description": "Fingerprint estável (categoria+kind+papel+rota+mensagem)" },
+        "category": { "$ref": "#/$defs/category" },
+        "severity": { "$ref": "#/$defs/severity" },
+        "role": { "$ref": "#/$defs/role" },
+        "route": { "type": "string" },
+        "kind": { "type": "string" },
+        "message": { "type": "string" },
+        "url": { "type": "string" },
+        "status": { "type": "integer" }
+      },
+      "additionalProperties": true
+    },
+    "visit": {
+      "type": "object",
+      "required": ["path", "access", "reachable", "expectedPath", "finalPath", "ok", "blank", "textLength", "durationMs"],
+      "properties": {
+        "path": { "type": "string" },
+        "access": { "type": "string" },
+        "reachable": { "type": "boolean" },
+        "expectedPath": { "type": "string" },
+        "finalPath": { "type": "string" },
+        "ok": { "type": "boolean" },
+        "blank": { "type": "boolean" },
+        "textLength": { "type": "integer" },
+        "durationMs": { "type": "integer" }
+      },
+      "additionalProperties": false
+    }
+  },
+  "type": "object",
+  "required": ["schemaVersion", "tool", "role", "generatedAt", "baseURL", "summary", "visits", "findings", "allowlisted", "suppressed"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "tool": { "const": "journey-recorder" },
+    "role": { "$ref": "#/$defs/role" },
+    "generatedAt": { "type": "string", "format": "date-time" },
+    "baseURL": { "type": "string" },
+    "video": { "type": ["string", "null"] },
+    "summary": {
+      "type": "object",
+      "required": ["routes", "findings", "allowlisted", "suppressed", "byCategory", "bySeverity"],
+      "properties": {
+        "routes": { "type": "integer" },
+        "findings": { "type": "integer" },
+        "allowlisted": { "type": "integer" },
+        "suppressed": { "type": "integer" },
+        "byCategory": { "type": "object", "additionalProperties": { "type": "integer" } },
+        "bySeverity": { "type": "object", "additionalProperties": { "type": "integer" } }
+      },
+      "additionalProperties": false
+    },
+    "visits": { "type": "array", "items": { "$ref": "#/$defs/visit" } },
+    "findings": { "type": "array", "items": { "$ref": "#/$defs/finding" } },
+    "allowlisted": { "type": "array", "items": { "$ref": "#/$defs/finding" } },
+    "suppressed": { "type": "array", "items": { "$ref": "#/$defs/finding" } }
+  },
+  "additionalProperties": false
+}

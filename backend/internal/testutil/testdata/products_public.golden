@@ -1,0 +1,33 @@
+{
+  "data": [
+    {
+      "category_id": null,
+      "created_at": "<timestamp>",
+      "description": null,
+      "id": "<id>",
+      "images": null,
+      "is_active": true,
+      "is_pre_sale": false,
+      "name": "Hoodie",
+      "pre_sale_available_at": null,
+      "price": 149,
+      "stock": 3,
+      "updated_at": "<timestamp>"
+    },
+    {
+      "category_id": null,
+      "created_at": "<timestamp>",
+      "description": null,
+      "id": "<id>",
+      "images": null,
+      "is_active": true,
+      "is_pre_sale": false,
+      "name": "Sticker pack",
+      "pre_sale_available_at": null,
+      "price": 19.9,
+      "stock": 12,
+      "updated_at": "<timestamp>"
+    }
+  ],
+  "total": 2
+}

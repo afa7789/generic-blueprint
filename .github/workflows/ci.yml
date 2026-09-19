@@ -6,12 +6,14 @@ on:
   pull_request:
     branches: [main, development]
 
+# Um push novo na mesma branch cancela a execução anterior (lane obsoleta).
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
   GO_VERSION: "1.25.10"
+  NODE_VERSION: "22"
   BUN_VERSION: "1.2.21"
 
 jobs:
@@ -29,17 +31,150 @@ jobs:
           cache: true
           cache-dependency-path: backend/go.sum
 
-      - name: govulncheck
-        working-directory: backend
-        run: |
-          go install golang.org/x/vuln/cmd/govulncheck@latest
-          govulncheck ./...
+      - name: Security scan (the `make security-scan` target)
+        run: make security-scan
 
       - name: Gitleaks
         uses: gitleaks/gitleaks-action@v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+  # Lane estática: nada de teste aqui, só análise (vet, golangci-lint, vue-tsc).
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+          # Every Go module the lane lints: backend/, backend/kit/** (seven
+          # modules) and cmd/blueprint.
+          cache-dependency-path: "**/go.sum"
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+          cache: true
+
+      - name: Lint (the `make lint-ci` target — vet, kit boundary, kit lint, golangci-lint, vue-tsc)
+        run: |
+          go mod download
+          ( cd frontend && bun install --frozen-lockfile )
+          go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.0.2
+          make lint-ci
+
+  # Lane unit: rápida, com detector de corrida no Go e thresholds de cobertura no front.
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+          # Every Go module this lane tests: backend/ and backend/kit/** (seven
+          # modules), each with its own go.sum.
+          cache-dependency-path: "**/go.sum"
+
+      - name: Install Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: ${{ env.BUN_VERSION }}
+          cache: true
+
+      - name: Backend unit tests (the `make test-backend` target)
+        run: |
+          go mod download
+          make test-backend
+
+      - name: Kit module tests (the `make test-kit` target)
+        # `go test ./...` from backend/ does not cross into the seven kit
+        # modules, so without this step their tests run in no lane.
+        run: make test-kit
+
+      - name: Project generator tests (the `make test-blueprint` target)
+        # cmd/blueprint is its own Go module too: the generator's fail-before
+        # proof for the kit-mount scaffold fix runs in no lane without this.
+        run: make test-blueprint
+
+      - name: Operation script harness (the `make test-scripts` target)
+        run: make test-scripts
+
+      - name: Frontend unit tests (coverage thresholds, the `make test-frontend` target)
+        run: |
+          ( cd frontend && bun install --frozen-lockfile )
+          make test-frontend
+
+      - name: Frontend kit logic-only gate (the `make check-frontend-kit` target)
+        # @afa/bp-kit is a separate npm package; its published surface is
+        # verified by command against the built artefact, in no lane otherwise.
+        run: make check-frontend-kit
+
+  # Lane de integração: os testes destrutivos marcados com a tag `integration`.
+  # Eles derrubam o schema public e truncam as tabelas de recibo, então o job
+  # sobe Postgres e Redis descartáveis (service containers, com health check) e
+  # exporta TEST_DATABASE_URL/REDIS_URL antes de rodar `make test-integration`.
+  # Nenhum dos dois aponta para dado persistente. Sem essas variáveis a lane
+  # falha em vez de pular em silêncio.
+  integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: blueprint
+          POSTGRES_PASSWORD: blueprint
+          POSTGRES_DB: blueprint
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U blueprint"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # Disposable: the suite drops and recreates schema public, so neither
+      # variable may point at a database that has to survive the run.
+      TEST_DATABASE_URL: postgres://blueprint:blueprint@localhost:5432/blueprint?sslmode=disable
+      REDIS_URL: redis://localhost:6379
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+          cache-dependency-path: backend/go.sum
+
+      - name: Integration tests (build tag, the `make test-integration` target)
+        run: |
+          go mod download
+          make test-integration
+
+  # Lane de código morto removida: o alvo deadcode-ci não tinha como falhar
+  # (o `x/tools/deadcode` só enxerga consumidores a partir de ./cmd, então
+  # símbolo usado por teste ou outro módulo vira falso positivo; o knip/depcheck
+  # do frontend roda sem baseline e com `|| true`). Gate que sempre passa não é
+  # gate — a barra de código morto enforced é o golangci-lint `unused` da lane de
+  # lint. `make deadcode` continua disponível como inspeção report-only.
+
+  # Lane de build: artefatos compilados, sem teste.
   build:
     runs-on: ubuntu-latest
     steps:
@@ -58,54 +193,51 @@ jobs:
           bun-version: ${{ env.BUN_VERSION }}
           cache: true
 
-      - name: Build & Test
+      - name: Build backend + frontend (the `make build` target)
         run: |
-          # Backend
-          cd backend
           go mod download
-          go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.0.2
-          go install github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1
-          sqlc diff || (echo "sqlc generated code is out of date. Run 'make sqlc' to regenerate." && exit 1)
-          go vet ./...
-          golangci-lint run ./...
-          go test ./... -race -count=1
-          CGO_ENABLED=0 go build -ldflags="-s -w" -o /tmp/blueprint-api ./cmd/server
-          CGO_ENABLED=0 go build -ldflags="-s -w" -o /tmp/blueprint-health ./cmd/health
-
-          # Frontend
-          cd ../frontend
-          bun install --frozen-lockfile
-          bun run vue-tsc --noEmit
-          bun run test
-          bun run build
+          ( cd frontend && bun install --frozen-lockfile )
+          make build
 
   e2e:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install Bun
-        uses: oven-sh/setup-bun@v2
+      - name: Setup Node
+        uses: actions/setup-node@v4
         with:
-          bun-version: ${{ env.BUN_VERSION }}
-          cache: true
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
 
       - name: Install dependencies
-        working-directory: frontend
-        run: |
-          bun install --frozen-lockfile
-          bunx --bun playwright install --with-deps chromium
+        run: npm ci
 
-      - name: Run E2E tests
-        working-directory: frontend
-        run: bunx --bun playwright test --config playwright.config.ts
+      - name: Harness kit checks (the `make test-harness` target)
+        # Pipeline decision tests + the kit contract verifier. Node-only: no
+        # browser, no stack, so they run before the stack boots. The runner deps
+        # (js-yaml, @playwright/test) come from the root `npm ci` above.
+        run: make test-harness
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+
+      - name: Boot stack
+        run: docker compose up -d --wait
+
+      - name: Run E2E tests (the `make e2e` target)
+        run: make e2e
+
+      - name: UX review budget (the `make ux-review` target)
+        # The stack is up and seeded; a declared budget violation fails the lane.
+        run: make ux-review
 
       - name: Upload report
         if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: playwright-report
-          path: frontend/playwright-report/
+          path: e2e/playwright-report/
 
       - name: Dump container logs
         if: failure()
@@ -116,7 +248,7 @@ jobs:
         run: docker compose down -v
 
   release:
-    needs: [security, build, e2e]
+    needs: [security, lint, unit, integration, build, e2e]
     if: github.ref == 'refs/heads/main' && github.event_name == 'push'
     runs-on: ubuntu-latest
     steps:

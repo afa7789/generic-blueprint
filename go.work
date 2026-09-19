@@ -1,3 +1,20 @@
 go 1.25.0
 
-use ./backend
+// govulncheck scans the toolchain's own standard library, so a workspace that
+// builds with an OLD toolchain reports stdlib advisories that have no module
+// bump. The pin lives here (and in backend/go.mod, for the container build that
+// mounts only ./backend) because in workspace mode the go command ignores the
+// toolchain lines of the modules in `use` and honours this one.
+toolchain go1.26.6
+
+use (
+	./backend
+	./backend/kit/database
+	./backend/kit/email
+	./backend/kit/metrics
+	./backend/kit/middleware
+	./backend/kit/pix
+	./backend/kit/queue
+	./backend/kit/storage
+	./cmd/blueprint
+)

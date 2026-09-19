@@ -13,23 +13,30 @@
       <div v-for="(group, category) in grouped" :key="category" class="category-group">
         <h3 class="category-title">{{ categoryEmoji(String(category)) }} {{ category }}</h3>
         <div class="tools-grid">
-          <div v-for="tool in group" :key="tool.id" class="tool-card">
-            <div class="card-header">
+          <DataCard v-for="tool in group" :key="tool.id">
+            <template #header>
               <span class="tool-name">{{ tool.name }}</span>
-              <span class="status-dot" :class="pingStatus[tool.id] === 'up' ? 'dot-green' : pingStatus[tool.id] === 'unconfigured' ? 'dot-yellow' : pingStatus[tool.id] === 'down' ? 'dot-red' : 'dot-gray'" :title="pingStatus[tool.id] || 'checking...'"></span>
-            </div>
+            </template>
+            <template #actions>
+              <StatusBadge :tone="pingTone(tool.id)" :label="pingLabel(tool.id)" />
+            </template>
             <p class="tool-desc">{{ tool.description }}</p>
-            <div class="card-footer">
-              <a v-if="tool.url" :href="tool.url" target="_blank" class="link-open"><i class="fas fa-external-link-alt"></i> Open</a>
-              <span v-else class="link-disabled">No URL</span>
-              <button @click="openEdit(tool)">Edit</button>
-              <button class="btn-danger" @click="deleteTool(tool.id)">Delete</button>
-            </div>
-          </div>
+            <template #footer>
+              <div class="tool-footer">
+                <a v-if="tool.url" :href="tool.url" target="_blank" class="link-open"><i class="fas fa-external-link-alt"></i> Open</a>
+                <span v-else class="link-disabled">No URL</span>
+                <button @click="openEdit(tool)">Edit</button>
+                <button class="btn-danger" @click="deleteTool(tool.id)">Delete</button>
+              </div>
+            </template>
+          </DataCard>
         </div>
       </div>
-      <div v-if="!Object.keys(grouped).length" class="empty">No tools configured.</div>
+      <EmptyState v-if="!Object.keys(grouped).length" title="No tools configured." icon="fa-toolbox" />
     </template>
+
+    <!-- Assistente: catálogo de tools por papel, com portão de confirmação -->
+    <AssistantPanel class="tools-assistant" title="Assistente" />
 
     <!-- Add/Edit Modal -->
     <div v-if="showForm" class="modal-overlay" @click.self="showForm = false">
@@ -49,7 +56,7 @@
           <input v-model="form.url" placeholder="https://..." />
         </label>
         <div class="modal-actions">
-          <button @click="showForm = false">Cancel</button>
+          <button class="btn" @click="showForm = false">Cancel</button>
           <button class="btn-primary" @click="saveTool">{{ editingId ? 'Save' : 'Add' }}</button>
         </div>
       </div>
@@ -61,6 +68,10 @@
 import { ref, computed, onMounted } from 'vue'
 import { api } from '../../services/api'
 import HelperBox from '../../components/admin/HelperBox.vue'
+import AssistantPanel from '../../components/assistant/AssistantPanel.vue'
+import DataCard from '../../components/common/DataCard.vue'
+import StatusBadge from '../../components/common/StatusBadge.vue'
+import EmptyState from '../../components/common/EmptyState.vue'
 
 interface Tool {
   id: string
@@ -74,6 +85,22 @@ const tools = ref<Tool[]>([])
 const loading = ref(false)
 const error = ref('')
 const pingStatus = ref<Record<string, 'up' | 'down' | 'unconfigured' | 'pending'>>({})
+
+const PING_TONES = {
+  up: 'success',
+  down: 'danger',
+  unconfigured: 'warning',
+  pending: 'neutral',
+} as const
+
+function pingTone(id: string) {
+  return PING_TONES[pingStatus.value[id] ?? 'pending']
+}
+
+function pingLabel(id: string) {
+  const status = pingStatus.value[id]
+  return status === 'pending' || !status ? 'checking…' : status
+}
 const showForm = ref(false)
 const formError = ref('')
 const editingId = ref<string | null>(null)
@@ -186,7 +213,7 @@ onMounted(load)
 .category-title {
   font-size: 14px;
   font-weight: 600;
-  color: var(--text);
+  color: var(--color-text);
   text-transform: uppercase;
   letter-spacing: 0.05em;
   margin: 0 0 12px;
@@ -198,161 +225,53 @@ onMounted(load)
   gap: 16px;
 }
 
-.tool-card {
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 16px;
-  background: var(--bg);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.card-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-
 .tool-name {
   font-weight: 500;
   font-size: 14px;
-  color: var(--text-h);
+  color: var(--color-text-heading);
 }
-
-.status-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-
-.dot-green { background: #22c55e; }
-.dot-red { background: #ef4444; }
-.dot-yellow { background: #f59e0b; }
-.dot-gray { background: #9ca3af; }
 
 .tool-desc {
   font-size: 13px;
-  color: var(--text);
+  color: var(--color-text);
   margin: 0;
   flex: 1;
 }
 
-.card-footer {
+.tool-footer {
   display: flex;
   gap: 6px;
   align-items: center;
   flex-wrap: wrap;
-  margin-top: 4px;
 }
 
 .link-open {
-  border: 1px solid var(--accent);
-  color: var(--accent);
+  border: 1px solid var(--color-accent);
+  color: var(--color-accent);
   padding: 4px 10px;
   border-radius: 4px;
   font-size: 12px;
   text-decoration: none;
 }
 
-.card-footer button {
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text-h);
+.tool-footer button {
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text-heading);
   padding: 4px 10px;
   border-radius: 4px;
   cursor: pointer;
   font-size: 12px;
 }
 
-.card-footer button:hover {
-  background: var(--code-bg);
-}
-
-.btn-danger {
-  border-color: #ef4444 !important;
-  color: #ef4444 !important;
-}
-
-.btn-danger:hover {
-  background: #ef4444 !important;
-  color: #fff !important;
-}
-
-.empty {
-  color: var(--text);
-  font-size: 14px;
-}
-
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0,0,0,0.4);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 200;
+.tool-footer button:hover {
+  background: var(--color-surface-sunken);
 }
 
 .modal {
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 24px;
-  width: 400px;
-  max-width: 90vw;
-  display: flex;
   flex-direction: column;
   gap: 12px;
-}
-
-.modal h3 { margin: 0 0 4px; }
-
-.modal label {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 13px;
-  color: var(--text);
 }
 
-.modal input {
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text-h);
-  padding: 6px 10px;
-  border-radius: 4px;
-  font-size: 14px;
-}
-
-.modal-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 4px;
-}
-
-.modal-actions button {
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text-h);
-  padding: 6px 14px;
-  border-radius: 4px;
-  cursor: pointer;
-  font-size: 14px;
-}
-
-.btn-primary {
-  background: var(--accent) !important;
-  color: #fff !important;
-  border-color: var(--accent) !important;
-}
-
-.btn-primary:hover { opacity: 0.9; }
-
-.error {
-  color: #ef4444;
-  font-size: 14px;
-}
 </style>

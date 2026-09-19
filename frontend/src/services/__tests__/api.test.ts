@@ -15,6 +15,7 @@ function mockResponse(body: {
   status?: number
   statusText?: string
   json?: unknown
+  blob?: Blob
   contentLength?: string | null
 }) {
   return {
@@ -26,6 +27,7 @@ function mockResponse(body: {
         name.toLowerCase() === 'content-length' ? (body.contentLength ?? null) : null,
     },
     json: () => Promise.resolve(body.json ?? {}),
+    blob: () => Promise.resolve(body.blob ?? new Blob()),
   }
 }
 
@@ -73,5 +75,70 @@ describe('api service', () => {
       expect.any(String),
       expect.objectContaining({ method: 'DELETE' })
     )
+  })
+
+  it('exposes the stable code from the error body', async () => {
+    mockFetch.mockResolvedValue(
+      mockResponse({
+        ok: false,
+        status: 422,
+        statusText: 'Unprocessable Entity',
+        json: { error: 'invalid email', code: 'INVALID_EMAIL' },
+      })
+    )
+    await expect(api.get('/test')).rejects.toMatchObject({
+      status: 422,
+      code: 'INVALID_EMAIL',
+      message: 'invalid email',
+    })
+  })
+
+  it('derives a code from the status when the body has none', async () => {
+    mockFetch.mockResolvedValue(mockResponse({ ok: false, status: 403, statusText: 'Forbidden', json: {} }))
+    await expect(api.get('/test')).rejects.toMatchObject({ status: 403, code: 'HTTP_403' })
+  })
+
+  it('resolves one shared base: the env value when set, same-origin when empty', async () => {
+    // `../api` reads VITE_API_URL once at module evaluation, so the test must
+    // re-import it after changing the env — a static import cannot re-evaluate.
+    vi.resetModules()
+    vi.stubEnv('VITE_API_URL', 'http://api.example.com')
+    expect((await import('../api')).API_URL).toBe('http://api.example.com')
+
+    vi.resetModules()
+    vi.stubEnv('VITE_API_URL', '')
+    expect((await import('../api')).API_URL).toBe('')
+
+    vi.unstubAllEnvs()
+  })
+
+  it('normalizes network failures into ApiError', async () => {
+    mockFetch.mockRejectedValue(new TypeError('Failed to fetch'))
+    await expect(api.get('/test')).rejects.toMatchObject({ status: 0, code: 'NETWORK_ERROR' })
+  })
+
+  it('triggers a single refresh for concurrent 401 responses', async () => {
+    let refreshed = false
+    mockFetch.mockImplementation(async (url: string) => {
+      if (url.includes('/auth/refresh')) {
+        refreshed = true
+        return mockResponse({ ok: true })
+      }
+      return refreshed
+        ? mockResponse({ ok: true, json: { ok: true } })
+        : mockResponse({ ok: false, status: 401, statusText: 'Unauthorized', json: { error: 'expired' } })
+    })
+
+    const results = await Promise.all([api.get('/a'), api.get('/b'), api.get('/c')])
+
+    expect(results).toEqual([{ ok: true }, { ok: true }, { ok: true }])
+    const refreshes = mockFetch.mock.calls.filter(call => String(call[0]).includes('/auth/refresh'))
+    expect(refreshes).toHaveLength(1)
+  })
+
+  it('download returns the body as a Blob', async () => {
+    const blob = new Blob(['binary'])
+    mockFetch.mockResolvedValue(mockResponse({ ok: true, blob }))
+    await expect(api.download('/api/v1/files/1')).resolves.toBe(blob)
   })
 })

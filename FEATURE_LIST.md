@@ -103,7 +103,6 @@
 - [x] Code splitting + lazy loading (todas as rotas)
 - [x] Service Worker update toast
 - [x] Cache strategies: NetworkFirst (API), CacheFirst (static)
-- [x] Dexie (IndexedDB) setup
 - [ ] Imagens responsivas (WebP/AVIF) — pendente
 - [ ] Notificações push — pendente
 - [ ] Lighthouse PWA score ≥ 90 — não testado

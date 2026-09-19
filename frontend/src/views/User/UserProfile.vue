@@ -13,8 +13,8 @@
 
       <div class="field">
         <label>Email
-          <span v-if="profile?.email_verified" class="badge badge-success">Verified</span>
-          <span v-else class="badge badge-warn">Unverified</span>
+          <StatusBadge v-if="profile?.email_verified" tone="success" label="Verified" />
+          <StatusBadge v-else tone="warning" label="Unverified" />
         </label>
         <input :value="profile?.email" type="email" readonly disabled />
       </div>
@@ -62,6 +62,7 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { api } from '../../services/api'
+import StatusBadge from '../../components/common/StatusBadge.vue'
 
 interface Profile {
   email: string
@@ -152,7 +153,7 @@ h2 {
 .field label {
   font-size: 13px;
   font-weight: 500;
-  color: var(--text-h);
+  color: var(--color-text-heading);
   display: flex;
   align-items: center;
   gap: 8px;
@@ -160,10 +161,10 @@ h2 {
 
 .field input {
   padding: 8px 12px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: 6px;
-  background: var(--bg);
-  color: var(--text);
+  background: var(--color-surface);
+  color: var(--color-text);
   font-size: 14px;
 }
 
@@ -173,7 +174,7 @@ h2 {
 }
 
 .address-group {
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: 8px;
   padding: 16px;
   display: flex;
@@ -185,53 +186,13 @@ h2 {
   font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.06em;
-  color: var(--text);
+  color: var(--color-text);
   padding: 0 4px;
 }
 
-.badge {
-  font-size: 11px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-weight: 500;
-}
-
-.badge-success {
-  background: #16a34a22;
-  color: #16a34a;
-}
-
-.badge-warn {
-  background: #d9770622;
-  color: #d97706;
-}
-
-.error {
-  color: var(--error, #dc2626);
-  font-size: 14px;
-}
-
 .success {
-  color: #16a34a;
+  color: var(--color-success);
   font-size: 14px;
 }
 
-.btn {
-  padding: 8px 20px;
-  border-radius: 6px;
-  border: none;
-  cursor: pointer;
-  font-size: 14px;
-  font-weight: 500;
-}
-
-.btn-primary {
-  background: var(--accent);
-  color: #fff;
-}
-
-.btn:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
-}
 </style>

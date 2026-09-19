@@ -30,7 +30,7 @@
             </div>
             <button class="btn-danger-sm" @click.stop="deleteGroup(group.id)">Delete</button>
           </div>
-          <div v-if="groups.length === 0" class="empty-state">No groups yet</div>
+          <EmptyState v-if="groups.length === 0" title="No groups yet" icon="fa-envelope-open-text" />
         </div>
       </div>
 
@@ -63,9 +63,7 @@
             <tr v-for="sub in subscribers" :key="sub.id">
               <td>{{ sub.email }}</td>
               <td>
-                <span :class="sub.is_active ? 'badge-active' : 'badge-inactive'">
-                  {{ sub.is_active ? 'Active' : 'Inactive' }}
-                </span>
+                <StatusBadge :tone="sub.is_active ? 'success' : 'neutral'" :label="sub.is_active ? 'Active' : 'Inactive'" />
               </td>
               <td>{{ formatDate(sub.subscribed_at) }}</td>
               <td>
@@ -79,7 +77,7 @@
               </td>
             </tr>
             <tr v-if="subscribers.length === 0">
-              <td colspan="4" class="empty-cell">No subscribers</td>
+              <td colspan="4"><EmptyState title="No subscribers" icon="fa-users" /></td>
             </tr>
           </tbody>
         </table>
@@ -92,6 +90,9 @@
 import { ref, reactive, onMounted } from 'vue'
 import { api } from '../../services/api'
 import HelperBox from '../../components/admin/HelperBox.vue'
+import StatusBadge from '../../components/common/StatusBadge.vue'
+import EmptyState from '../../components/common/EmptyState.vue'
+import { formatDate } from '../../utils/format'
 
 interface Group {
   id: string
@@ -213,10 +214,6 @@ async function deactivateSub(email: string) {
   }
 }
 
-function formatDate(d: string) {
-  return new Date(d).toLocaleDateString()
-}
-
 onMounted(loadGroups)
 </script>
 
@@ -236,7 +233,7 @@ onMounted(loadGroups)
 .groups-panel h3,
 .subscribers-panel h3 {
   font-size: 14px;
-  color: var(--text);
+  color: var(--color-text);
   text-transform: uppercase;
   letter-spacing: 0.05em;
   margin: 0 0 12px;
@@ -250,9 +247,9 @@ onMounted(loadGroups)
 }
 
 .create-form input {
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text-h);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text-heading);
   padding: 7px 10px;
   border-radius: 4px;
   font-size: 14px;
@@ -275,12 +272,12 @@ onMounted(loadGroups)
 }
 
 .group-row:hover {
-  background: var(--code-bg);
+  background: var(--color-surface-sunken);
 }
 
 .group-row.active {
-  background: var(--accent-bg);
-  border-color: var(--accent-border);
+  background: var(--color-accent-bg);
+  border-color: var(--color-accent-border);
 }
 
 .group-info {
@@ -291,26 +288,19 @@ onMounted(loadGroups)
 
 .group-name {
   font-size: 14px;
-  color: var(--text-h);
+  color: var(--color-text-heading);
   font-weight: 500;
 }
 
 .group-desc {
   font-size: 12px;
-  color: var(--text);
+  color: var(--color-text);
 }
 
 .group-count {
   font-size: 11px;
-  color: var(--text);
+  color: var(--color-text);
   opacity: 0.7;
-}
-
-.empty-state {
-  font-size: 13px;
-  color: var(--text);
-  font-style: italic;
-  padding: 8px 12px;
 }
 
 .subscribers-panel {
@@ -325,9 +315,9 @@ onMounted(loadGroups)
 
 .add-sub-form input {
   flex: 1;
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text-h);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text-heading);
   padding: 7px 10px;
   border-radius: 4px;
   font-size: 14px;
@@ -343,66 +333,26 @@ onMounted(loadGroups)
 .admin-table td {
   text-align: left;
   padding: 10px 12px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .admin-table th {
-  color: var(--text);
+  color: var(--color-text);
   font-weight: 500;
   font-size: 12px;
   text-transform: uppercase;
   letter-spacing: 0.05em;
 }
 
-.empty-cell {
-  color: var(--text);
-  font-style: italic;
-}
-
-.badge-active {
-  display: inline-block;
-  padding: 2px 8px;
-  border-radius: 10px;
-  font-size: 11px;
-  background: #c6f6d5;
-  color: #276749;
-}
-
-.badge-inactive {
-  display: inline-block;
-  padding: 2px 8px;
-  border-radius: 10px;
-  font-size: 11px;
-  background: #fed7d7;
-  color: #9b2c2c;
-}
-
-.btn-primary {
-  background: var(--accent);
-  color: #fff;
-  border: none;
-  padding: 8px 16px;
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 14px;
-  white-space: nowrap;
-}
-
 .btn-danger-sm {
   background: none;
-  border: 1px solid #e53e3e;
-  color: #e53e3e;
+  border: 1px solid var(--color-danger);
+  color: var(--color-danger);
   padding: 3px 8px;
   border-radius: 4px;
   cursor: pointer;
   font-size: 12px;
   flex-shrink: 0;
-}
-
-.error {
-  color: #e53e3e;
-  margin-bottom: 12px;
-  font-size: 14px;
 }
 
 @media (max-width: 768px) {

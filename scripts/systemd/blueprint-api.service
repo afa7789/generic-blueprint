@@ -1,18 +1,46 @@
 [Unit]
 Description=Blueprint API Server
-After=network.target postgresql.service redis-server.service
-Wants=postgresql.service redis-server.service
+Documentation=https://github.com/afa/blueprint
+# Explicit dependencies: the API is useless without its datastores, and it must
+# never start before the network is up (it opens outbound connections).
+After=network-online.target postgresql.service redis-server.service
+Wants=network-online.target postgresql.service redis-server.service
 
 [Service]
 Type=simple
 User=blueprint
 Group=blueprint
-WorkingDirectory=/opt/blueprint/api
+WorkingDirectory=/opt/blueprint
 EnvironmentFile=/opt/blueprint/.env.production
-ExecStart=/opt/blueprint/api/blueprint-api
+# ExecStart follows the immutable release symlink; activating a release never
+# rewrites this unit, only swaps /opt/blueprint/current.
+ExecStart=/opt/blueprint/current/bin/blueprint-api
 Restart=always
 RestartSec=5
 LimitNOFILE=65536
+
+# Hardening: the API only reads its release and writes uploads/logs.
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+ReadWritePaths=/opt/blueprint/uploads /opt/blueprint/logs
+RestrictSUIDSGID=true
+RestrictRealtime=true
+RestrictNamespaces=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
 
 [Install]
 WantedBy=multi-user.target

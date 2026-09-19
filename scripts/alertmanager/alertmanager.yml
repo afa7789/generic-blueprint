@@ -1,0 +1,63 @@
+# Alertmanager (T-29 / FEAT-063).
+#
+# Routing is by severity, and every severity lands on the backend receiver
+# POST /internal/alerts, which authenticates the shared secret below and
+# registers each alert. The lower layers are inhibited while a critical for the
+# same target is firing, so one incident is one page (FEAT-062).
+#
+# The token is a dev default: a deployment sets ALERT_WEBHOOK_TOKEN in the
+# backend environment and uses the same value here (`credentials`).
+
+route:
+  receiver: backend-info
+  group_by: ['alertname', 'job', 'instance']
+  group_wait: 10s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - matchers: ['severity="critical"']
+      receiver: backend-critical
+    - matchers: ['severity="warning"']
+      receiver: backend-warning
+    - matchers: ['severity="info"']
+      receiver: backend-info
+
+receivers:
+  - name: backend-critical
+    webhook_configs:
+      - url: http://backend:8080/internal/alerts
+        send_resolved: true
+        http_config:
+          authorization:
+            type: Bearer
+            credentials: dev-alert-token
+  - name: backend-warning
+    webhook_configs:
+      - url: http://backend:8080/internal/alerts
+        send_resolved: true
+        http_config:
+          authorization:
+            type: Bearer
+            credentials: dev-alert-token
+  - name: backend-info
+    webhook_configs:
+      - url: http://backend:8080/internal/alerts
+        send_resolved: true
+        http_config:
+          authorization:
+            type: Bearer
+            credentials: dev-alert-token
+
+# Layered severities: a critical silences the warning and info alerts that
+# describe the same job and target, and a warning silences info for it. The
+# comparison is per target, not global, so an unrelated info alert still pages.
+inhibit_rules:
+  - source_matchers: ['severity="critical"']
+    target_matchers: ['severity="warning"']
+    equal: ['job', 'instance']
+  - source_matchers: ['severity="critical"']
+    target_matchers: ['severity="info"']
+    equal: ['job', 'instance']
+  - source_matchers: ['severity="warning"']
+    target_matchers: ['severity="info"']
+    equal: ['job', 'instance']

@@ -172,7 +172,6 @@ docker compose down -v    # stop + delete data
 - VitePWA + Workbox
 - Runtime caching (NetworkFirst for API, CacheFirst for static)
 - Service Worker update toast
-- Dexie (IndexedDB) for offline data
 - Precaching of critical assets
 
 ## Architecture
@@ -237,7 +236,6 @@ frontend/src/
     Operator/                # Operator dashboard
   composables/
     useServiceWorker.ts      # PWA update detection
-  db/index.ts                # Dexie setup
 ```
 
 ## Configuration
@@ -370,7 +368,6 @@ All under `/api/v1/admin/` — users, products, categories, orders, coupons, ban
 | Frontend | Vue 3 + Vite + TypeScript |
 | State | Pinia |
 | PWA | VitePWA (Workbox) |
-| Offline Storage | Dexie (IndexedDB) |
 | Auth | JWT (httpOnly cookies + Bearer) |
 | Payments | Stripe + PIX |
 | Cron | robfig/cron/v3 |

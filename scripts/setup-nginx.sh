@@ -85,8 +85,9 @@ server {
     gzip_comp_level 6;
     gzip_types text/plain text/css application/json application/javascript text/xml application/xml text/javascript image/svg+xml;
 
-    # Frontend static files
-    root /opt/blueprint/frontend;
+    # Frontend static files. Served through the release symlink so a deploy
+    # swaps the whole site atomically, exactly like the binaries.
+    root /opt/blueprint/current/frontend;
     index index.html;
 
     # Static assets — long cache

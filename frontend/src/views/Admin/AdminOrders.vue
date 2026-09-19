@@ -5,7 +5,7 @@
     </div>
 
     <div class="filter-row">
-      <select v-model="statusFilter" class="input input-sm">
+      <select v-model="statusFilter" class="input input-sm u-focus-ring">
         <option value="">All Statuses</option>
         <option value="pending">Pending</option>
         <option value="paid">Paid</option>
@@ -16,60 +16,52 @@
       </select>
     </div>
 
-    <div v-if="loading" class="loading">Loading orders...</div>
-    <div v-else-if="error" class="error">{{ error }}</div>
-    <table v-else class="data-table">
-      <thead>
-        <tr>
-          <th>Order ID</th>
-          <th>Customer</th>
-          <th>Total</th>
-          <th>Status</th>
-          <th>Date</th>
-          <th>Actions</th>
-        </tr>
-      </thead>
-      <tbody>
-        <tr v-if="filteredOrders.length === 0">
-          <td colspan="6" class="empty-row">No orders found.</td>
-        </tr>
-        <tr v-for="order in filteredOrders" :key="order.id">
-          <td class="order-id">{{ order.id.slice(0, 8) }}...</td>
-          <td>{{ order.user_email || '-' }}</td>
-          <td>{{ formatCurrency(order.total) }}</td>
-          <td>
-            <span class="status-badge" :class="`status-${order.status}`">{{ order.status }}</span>
-          </td>
-          <td>{{ formatDate(order.created_at) }}</td>
-          <td class="actions">
-            <a
-              v-if="order.receipt_url"
-              :href="order.receipt_url"
-              target="_blank"
-              class="btn-link"
-            >View Receipt</a>
-            <button
-              v-if="order.status === 'awaiting_approval'"
-              class="btn btn-approve"
-              @click="approvePix(order)"
-            >Approve PIX</button>
-            <button
-              v-if="order.status === 'awaiting_approval'"
-              class="btn btn-reject"
-              @click="rejectPix(order)"
-            >Reject</button>
-            <select v-model="order.status" @change="updateStatus(order)" class="input input-sm status-select">
-              <option value="pending">Pending</option>
-              <option value="awaiting_approval">Awaiting Approval</option>
-              <option value="paid">Paid</option>
-              <option value="shipped">Shipped</option>
-              <option value="delivered">Delivered</option>
-              <option value="cancelled">Cancelled</option>
-            </select>
-          </td>
-        </tr>
-      </tbody>
-    </table>
+    <div v-if="actionError" class="error" role="alert">{{ actionError }}</div>
+
+    <DataTable
+      table-id="admin-orders"
+      caption="Orders"
+      row-key="id"
+      :columns="columns"
+      :rows="filteredOrders"
+      :loading="loading"
+      :error="error"
+      :page-size="10"
+      empty-text="No orders found."
+    >
+      <template #cell="{ row, column }">
+        <span v-if="column.key === 'id'" class="order-id">{{ row.id.slice(0, 8) }}...</span>
+        <span v-else-if="column.key === 'user_email'">{{ row.user_email || '-' }}</span>
+        <span v-else-if="column.key === 'total'">{{ formatCurrency(row.total) }}</span>
+        <StatusBadge
+          v-else-if="column.key === 'status'"
+          :tone="statusTone(row.status)"
+          :label="row.status"
+        />
+        <span v-else-if="column.key === 'created_at'">{{ formatDate(row.created_at) }}</span>
+        <div v-else-if="column.key === 'actions'" class="actions">
+          <a v-if="row.receipt_url" :href="row.receipt_url" target="_blank" class="btn-link">View Receipt</a>
+          <button
+            v-if="row.status === 'awaiting_approval'"
+            class="btn btn-approve"
+            @click="approvePix(row)"
+          >Approve PIX</button>
+          <button
+            v-if="row.status === 'awaiting_approval'"
+            class="btn btn-reject"
+            @click="rejectPix(row)"
+          >Reject</button>
+          <select v-model="row.status" @change="updateStatus(row)" class="input input-sm status-select u-focus-ring">
+            <option value="pending">Pending</option>
+            <option value="awaiting_approval">Awaiting Approval</option>
+            <option value="paid">Paid</option>
+            <option value="shipped">Shipped</option>
+            <option value="delivered">Delivered</option>
+            <option value="cancelled">Cancelled</option>
+          </select>
+        </div>
+      </template>
+    </DataTable>
   </div>
 </template>
 
@@ -77,6 +69,10 @@
 import { ref, computed, onMounted } from 'vue'
 import { api } from '../../services/api'
 import { formatCurrency } from '../../utils/currency'
+import DataTable from '../../components/common/DataTable.vue'
+import StatusBadge from '../../components/common/StatusBadge.vue'
+import { formatDate } from '../../utils/format'
+import type { DataTableColumn } from '../../components/common/tablePreferences'
 
 interface Order {
   id: string
@@ -88,10 +84,33 @@ interface Order {
   receipt_url?: string | null
 }
 
+const columns: DataTableColumn[] = [
+  { key: 'id', label: 'Order ID', sortable: true, width: 120 },
+  { key: 'user_email', label: 'Customer', sortable: true },
+  { key: 'total', label: 'Total', sortable: true, width: 120 },
+  { key: 'status', label: 'Status', sortable: true, width: 160 },
+  { key: 'created_at', label: 'Date', sortable: true, width: 140 },
+  { key: 'actions', label: 'Actions', width: 260 },
+]
+
 const orders = ref<Order[]>([])
 const loading = ref(false)
 const error = ref('')
+const actionError = ref('')
 const statusFilter = ref('')
+
+const STATUS_TONES: Record<string, 'neutral' | 'info' | 'success' | 'warning' | 'danger'> = {
+  pending: 'warning',
+  awaiting_approval: 'info',
+  paid: 'success',
+  shipped: 'info',
+  delivered: 'success',
+  cancelled: 'danger',
+}
+
+function statusTone(status: string) {
+  return STATUS_TONES[status] ?? 'neutral'
+}
 
 const filteredOrders = computed(() => {
   if (!statusFilter.value) return orders.value
@@ -112,34 +131,33 @@ async function fetchOrders() {
 }
 
 async function updateStatus(order: Order) {
+  actionError.value = ''
   try {
     await api.put(`/api/v1/admin/orders/${order.id}/status`, { status: order.status })
   } catch (e: unknown) {
-    error.value = e instanceof Error ? e.message : 'Failed to update status'
+    actionError.value = e instanceof Error ? e.message : 'Failed to update status'
     await fetchOrders()
   }
 }
 
 async function approvePix(order: Order) {
+  actionError.value = ''
   try {
     await api.put(`/api/v1/admin/orders/${order.id}/approve-pix`)
     order.status = 'paid'
   } catch (e: unknown) {
-    error.value = e instanceof Error ? e.message : 'Failed to approve PIX'
+    actionError.value = e instanceof Error ? e.message : 'Failed to approve PIX'
   }
 }
 
 async function rejectPix(order: Order) {
+  actionError.value = ''
   try {
     await api.put(`/api/v1/admin/orders/${order.id}/status`, { status: 'cancelled' })
     order.status = 'cancelled'
   } catch (e: unknown) {
-    error.value = e instanceof Error ? e.message : 'Failed to reject order'
+    actionError.value = e instanceof Error ? e.message : 'Failed to reject order'
   }
-}
-
-function formatDate(dateStr: string) {
-  return new Date(dateStr).toLocaleDateString()
 }
 
 onMounted(fetchOrders)
@@ -147,7 +165,7 @@ onMounted(fetchOrders)
 
 <style scoped>
 .admin-orders {
-  padding: 32px;
+  padding: var(--space-8);
   text-align: left;
 }
 
@@ -155,7 +173,7 @@ onMounted(fetchOrders)
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 16px;
+  margin-bottom: var(--space-4);
 }
 
 .page-header h1 {
@@ -163,129 +181,62 @@ onMounted(fetchOrders)
 }
 
 .filter-row {
-  margin-bottom: 20px;
+  margin-bottom: var(--space-5);
 }
 
 .input-sm {
-  padding: 6px 10px;
-  font-size: 13px;
-}
-
-.loading, .empty-row {
-  text-align: center;
-  color: var(--text);
-  padding: 32px;
-}
-
-.error {
-  color: #ef4444;
-  padding: 12px;
-  border: 1px solid #ef4444;
-  border-radius: 6px;
-  margin-bottom: 16px;
-}
-
-.data-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 14px;
-}
-
-.data-table th,
-.data-table td {
-  text-align: left;
-  padding: 12px 16px;
-  border-bottom: 1px solid var(--border);
-}
-
-.data-table th {
-  color: var(--text);
-  font-weight: 500;
-  background: var(--code-bg);
-}
-
-.data-table tr:hover td {
-  background: var(--social-bg);
+  padding: var(--space-1) var(--space-2);
+  font-size: var(--font-size-xs);
 }
 
 .order-id {
-  font-family: monospace;
-  font-size: 12px;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
 }
-
-.status-badge {
-  display: inline-block;
-  padding: 2px 8px;
-  border-radius: 4px;
-  font-size: 12px;
-  font-weight: 600;
-  text-transform: capitalize;
-}
-
-.status-pending { background: rgba(234, 179, 8, 0.15); color: #ca8a04; }
-.status-paid { background: rgba(34, 197, 94, 0.15); color: #16a34a; }
-.status-shipped { background: rgba(59, 130, 246, 0.15); color: #2563eb; }
-.status-delivered { background: rgba(34, 197, 94, 0.2); color: #15803d; }
-.status-cancelled { background: rgba(239, 68, 68, 0.15); color: #dc2626; }
-.status-awaiting_approval { background: rgba(168, 85, 247, 0.15); color: #9333ea; }
 
 .actions {
   display: flex;
-  gap: 8px;
+  gap: var(--space-2);
 }
 
 .status-select {
   width: auto;
 }
 
-.btn {
-  padding: 4px 10px;
-  border-radius: 4px;
-  border: none;
-  cursor: pointer;
-  font-size: 12px;
-  font-weight: 500;
-}
-
 .btn-approve {
-  background: rgba(34, 197, 94, 0.15);
-  color: #16a34a;
-  border: 1px solid #16a34a;
+  background: var(--color-success-bg);
+  color: var(--color-success);
+  border: 1px solid var(--color-success);
 }
 
 .btn-approve:hover {
-  background: rgba(34, 197, 94, 0.3);
+  background: color-mix(in srgb, var(--color-success) 30%, transparent);
 }
 
 .btn-reject {
-  background: rgba(239, 68, 68, 0.1);
-  color: #dc2626;
-  border: 1px solid #dc2626;
+  background: var(--color-danger-bg);
+  color: var(--color-danger);
+  border: 1px solid var(--color-danger);
 }
 
 .btn-reject:hover {
-  background: rgba(239, 68, 68, 0.2);
+  background: color-mix(in srgb, var(--color-danger) 20%, transparent);
 }
 
 .btn-link {
-  font-size: 12px;
-  color: var(--accent);
+  font-size: var(--font-size-xs);
+  color: var(--color-accent);
   text-decoration: underline;
 }
 
 .input {
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--bg);
-  color: var(--text-h);
-  font-size: 14px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text-heading);
+  font-size: var(--font-size-sm);
   box-sizing: border-box;
   font-family: inherit;
-}
-
-.input:focus {
-  outline: 2px solid var(--accent);
-  outline-offset: -1px;
 }
 </style>

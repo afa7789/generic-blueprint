@@ -4,7 +4,7 @@
 
     <div v-if="loading" class="loading">Loading posts...</div>
     <div v-else-if="error" class="error">{{ error }}</div>
-    <div v-else-if="posts.length === 0" class="empty">No posts yet.</div>
+    <EmptyState v-else-if="posts.length === 0" title="No posts yet." icon="fa-newspaper" />
     <div v-else class="posts-grid">
       <div
         v-for="post in posts"
@@ -35,6 +35,8 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { api } from '../../services/api'
+import EmptyState from '../../components/common/EmptyState.vue'
+import { formatDate } from '../../utils/format'
 
 interface Post {
   id: string
@@ -76,10 +78,6 @@ async function fetchPosts(p = 1) {
   }
 }
 
-function formatDate(dateStr: string) {
-  return new Date(dateStr).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })
-}
-
 onMounted(() => fetchPosts())
 </script>
 
@@ -91,17 +89,10 @@ onMounted(() => fetchPosts())
   margin: 0 auto;
 }
 
-.loading, .empty {
+.loading {
   padding: 40px;
   text-align: center;
-  color: var(--text);
-}
-
-.error {
-  color: #ef4444;
-  padding: 16px;
-  border: 1px solid #ef4444;
-  border-radius: 6px;
+  color: var(--color-text-muted);
 }
 
 .posts-grid {
@@ -114,7 +105,7 @@ onMounted(() => fetchPosts())
   display: grid;
   grid-template-columns: 200px 1fr;
   gap: 20px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: 8px;
   overflow: hidden;
   cursor: pointer;
@@ -122,7 +113,7 @@ onMounted(() => fetchPosts())
 }
 
 .post-card:hover {
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow-md);
 }
 
 @media (max-width: 600px) {
@@ -137,7 +128,7 @@ onMounted(() => fetchPosts())
 .post-cover {
   aspect-ratio: 4/3;
   overflow: hidden;
-  background: var(--code-bg);
+  background: var(--color-surface-sunken);
 }
 
 .post-cover img {
@@ -149,7 +140,7 @@ onMounted(() => fetchPosts())
 .cover-placeholder {
   width: 100%;
   height: 100%;
-  background: var(--code-bg);
+  background: var(--color-surface-sunken);
 }
 
 .post-body {
@@ -159,7 +150,7 @@ onMounted(() => fetchPosts())
 .post-date {
   margin: 0 0 8px;
   font-size: 13px;
-  color: var(--text);
+  color: var(--color-text);
 }
 
 .post-title {
@@ -169,7 +160,7 @@ onMounted(() => fetchPosts())
 
 .post-excerpt {
   margin: 0;
-  color: var(--text);
+  color: var(--color-text);
   font-size: 14px;
   line-height: 1.6;
   display: -webkit-box;
@@ -186,23 +177,4 @@ onMounted(() => fetchPosts())
   margin-top: 32px;
 }
 
-.btn {
-  padding: 8px 16px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  cursor: pointer;
-  font-size: 14px;
-  background: var(--bg);
-  color: var(--text);
-  transition: box-shadow 0.2s;
-}
-
-.btn:hover:not(:disabled) {
-  box-shadow: var(--shadow);
-}
-
-.btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
 </style>

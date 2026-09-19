@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/afa/blueprint/backend/internal/domain"
+	applog "github.com/afa/blueprint/backend/pkg/logger"
 	"github.com/gofiber/fiber/v2"
 )
 
@@ -50,7 +51,10 @@ func AuditLog(repo domain.AuditLogRepository) fiber.Handler {
 				details["request_body"] = body
 			}
 		}
+		// Redact the encoded details so the audit sink inherits the same
+		// credential-stripping contract as the app log and Sentry sinks.
 		detailsJSON, _ := json.Marshal(details)
+		detailsJSON = []byte(applog.Redact(string(detailsJSON)))
 
 		ip := c.IP()
 		entry := &domain.AuditLog{

@@ -1,0 +1,2054 @@
+# project-evidence.yaml
+# Evidência colhida em 4 repositórios: o blueprint (base) e 3 derivados em /Users/afa/Developer/works/.
+# Nenhum repositório foi modificado. Toda afirmação aponta caminho de arquivo verificável.
+# Regra de leitura: código, docs, testes e histórico são evidência; a feature-graph.yaml é a especificação.
+
+schema: project-evidence/v1
+generated: '2026-09-18'
+project:
+  name: blueprint
+  path: /Users/afa/Developer/arthur/outros/blueprint
+  role: baseline
+  stack:
+    backend: Go 1.22 + Fiber v2 + pgx + sqlc
+    frontend: Vue 3 + Pinia + Vite + PWA
+    data: PostgreSQL + Redis
+    ops: systemd + nginx + docker-compose + Prometheus/Grafana
+objective: Capturar, a partir dos 3 projetos derivados do blueprint, as capacidades GENÉRICAS que ainda
+  não existem (ou existem em versão inferior) na base, produzindo um grafo canônico de features, lacunas
+  e um DAG de trabalho de backport.
+method:
+  harvest:
+  - 7 agentes de leitura independentes (2 por derivado + 1 para a base) mapearam capacidades com caminho
+    de arquivo
+  capabilities_harvested: 352
+  capabilities_promoted: 212
+  filter:
+  - domínio de negócio descartado (astrologia, orçamento de obra/SINAPI, ativos financeiros)
+  - mantida a abstração quando o domínio vinha encapsulado em primitiva reutilizável
+  - capacidade já idêntica na base marcada already_in_base e não promovida
+  base_verification:
+  - cada alegação sobre a base foi conferida por leitura de arquivo; uma classificação de agente foi corrigida
+    (C-10)
+  packaging_measurement: Matriz de divergência calculada por SHA-256 byte a byte de cada arquivo sob backend/internal,
+    backend/pkg, backend/migrations, scripts e frontend/src nos 4 repositórios, ignorando diretórios gerados
+    e binários.
+sources:
+- id: blueprint
+  path: /Users/afa/Developer/arthur/outros/blueprint
+  role: baseline
+  evidence_kind:
+  - source code
+  - migrations
+  - tests
+  - docs
+  - config
+  - scripts
+  - commit metadata in files
+  note: Repositório base; autoridade sobre o estado atual, não sobre a intenção futura.
+- id: astral_project
+  path: /Users/afa/Developer/works/astral_project
+  role: derivative
+  evidence_kind:
+  - source code
+  - migrations
+  - docs
+  - e2e suites
+  - .claude/IMPROVEMENTS.md
+  - .claude/GAPS.md
+  - tasks/lessons.md
+  - UX review harness
+  note: Fork do blueprint com produto de astrologia; domínio descartado, plataforma aproveitada.
+- id: eapbuild
+  path: /Users/afa/Developer/works/eapbuild
+  role: derivative
+  evidence_kind:
+  - source code
+  - migrations
+  - docs/PIPELINE.md
+  - DEPLOY.md
+  - scripts/production-services
+  - e2e specs
+  - .claude/IMPROVEMENTS.md
+  - tasks/lessons.md
+  note: 'Nome interno do produto: buildmap. Multi-worker assíncrono; é a origem mais rica em infra/ops.'
+- id: umcentavo_monorepo
+  path: /Users/afa/Developer/works/umcentavo_monorepo
+  role: derivative
+  evidence_kind:
+  - source code
+  - migrations
+  - scripts Python ETL
+  - docs/adr
+  - monitoring/
+  - .ux-review/
+  - .walkthrough/
+  - .claude/IMPROVEMENTS.md
+  - .claude/WATCHDOG.md
+  note: Monorepo financeiro; origem mais rica em observabilidade, ADRs e harness de qualidade de UI.
+contradictions:
+- id: C-01
+  topic: Reset de senha funciona
+  confidence: high
+  claims:
+  - source: FEATURE_LIST.md §6 e UI (ForgotPassword.vue, stores/auth.ts)
+    claim: Existe fluxo de login/register/forgot password funcional.
+  - source: .claude/IMPROVEMENTS.md § 'Password reset — placeholder, kept'
+    claim: AuthHandler.ResetPassword retorna sucesso sem alterar a senha; ForgotPassword não envia e-mail.
+  - source: backend/internal/handlers/auth.go:328 (ResetPassword)
+    claim: Handler existe e responde 200.
+  interpretation: 'O fluxo é intencionalmente incompleto: a rota foi mantida para não quebrar a UI, mas
+    nenhum reset acontece. Comportamento canônico pretendido = reset real com token e e-mail.'
+  reasoning: IMPROVEMENTS.md é mais recente e explica explicitamente a decisão de manter; o código confirma
+    ausência de escrita de token e de update de senha. A UI que reporta sucesso é o achado, não a especificação.
+  confidence_reason: Código, doc de melhorias e evidência de rota convergem.
+- id: C-02
+  topic: 'Verificação de e-mail: token escrito mas nunca consumível'
+  confidence: high
+  claims:
+  - source: FEATURE_LIST.md §14
+    claim: 'Email verification on register: Redis token (24h TTL); bloqueia login se não verificado.'
+  - source: backend/internal/handlers/auth.go:146-164
+    claim: Com a flag email_verification_required LIGADA, Register escreve verify:<token> no Redis (24h)
+      e retorna 201 sem enviar e-mail (TODO no próprio arquivo).
+  - source: backend/internal/handlers/auth.go:208-213
+    claim: Com a flag ligada, login de conta não verificada responde 403.
+  - source: backend (busca por rota consumidora)
+    claim: Nenhuma rota/handler consome verify:<token>; a chave é escrita e nunca lida.
+  - source: .claude/IMPROVEMENTS.md (histórico, pré-correção)
+    claim: Afirmava que nenhum código escrevia a chave e que o registro auto-verificava — descrevia apenas
+      o caminho da flag desligada.
+  - source: backend/migrations/015_add_email_verification.up.sql
+    claim: Flag email_verification_required inserida com enabled=false; colunas email_verified/email_verified_at
+      persistem.
+  interpretation: 'O comportamento pretendido é verificação real de ponta a ponta. O estado real tem dois
+    regimes: com a flag DESLIGADA (default) o registro auto-verifica e a verificação é inerte; com a flag
+    LIGADA o token é gravado, nenhum e-mail sai e nenhuma rota o consome, enquanto o login passa a exigir
+    email_verified — ou seja, todo usuário que se registra fica permanentemente trancado fora. A doc de
+    melhorias descrevia só o primeiro regime e estava obsoleta.'
+  reasoning: Leitura direta de auth.go nas duas ramificações (linhas 146-164 e 208-213) e busca negativa
+    por consumidor de verify:<token>. A migração confirma que a flag existe e nasce desligada, o que explica
+    por que o lockout não é observado em produção.
+  confidence_reason: Código das duas ramificações lido diretamente; ausência de consumidor confirmada
+    por busca.
+- id: C-03
+  topic: Brute force protection
+  confidence: high
+  claims:
+  - source: FEATURE_LIST.md §14
+    claim: Brute force protection (max attempts + lock duration) e password policy configuráveis.
+  - source: backend/internal/handlers/security.go
+    claim: CRUD genérico de settings por chave.
+  - source: backend/internal/handlers/auth.go
+    claim: Nenhuma leitura de max_login_attempts/password_min_length/session_max_age no caminho de login
+      ou cadastro.
+  interpretation: As settings existem como dado exibível; o enforcement nunca foi implementado. Pretendido
+    = enforcement real a partir da tabela.
+  reasoning: Ausência total de referência às chaves no caminho de autenticação; rate limit usa apenas
+    ENV (RATE_LIMIT_*).
+  confidence_reason: Grep do handler de auth não encontra as chaves.
+- id: C-04
+  topic: Interface de provider de pagamento
+  confidence: high
+  claims:
+  - source: README.md (Features > Payments)
+    claim: Payment provider interface for extensibility.
+  - source: backend/internal/handlers/payment.go
+    claim: Handlers chamam stripe-go diretamente (stripe.PaymentIntentParams / paymentintent.New).
+  - source: backend/internal/domain/repository.go
+    claim: Somente Storage possui interface de domínio real.
+  interpretation: Overclaim de documentação. Pretendido = abstração de provider; atual = acoplamento direto
+    ao Stripe.
+  reasoning: Nenhum tipo de interface de pagamento existe no domínio; único provider real é Stripe.
+  confidence_reason: Código confirma ausência da abstração.
+- id: C-05
+  topic: Dexie/IndexedDB para offline
+  confidence: high
+  claims:
+  - source: README.md (PWA) e frontend/README.md
+    claim: Dexie (IndexedDB) for offline data.
+  - source: frontend/src/views/Landing.vue:150
+    claim: Checklist de features marca 'Dexie (IndexedDB) setup' como concluído.
+  - source: frontend/package.json
+    claim: Dexie não é dependência; nenhum import de Dexie em src/.
+  interpretation: Feature de marketing/docs, nunca implementada. Offline real é apenas cache Workbox.
+  reasoning: Ausência de dependência e de código é conclusiva; cache do Workbox explica a percepção de
+    offline.
+  confidence_reason: Sem dependência e sem import.
+- id: C-06
+  topic: Content-Security-Policy
+  confidence: high
+  claims:
+  - source: FEATURE_LIST.md §14
+    claim: Security headers middleware (X-Frame-Options, HSTS, CSP, etc.).
+  - source: backend/pkg/middleware/security.go
+    claim: Emite X-Content-Type-Options, X-Frame-Options, X-XSS-Protection, Referrer-Policy, Permissions-Policy
+      — sem CSP.
+  - source: nginx/default.conf
+    claim: Nenhum header CSP.
+  interpretation: CSP alegada mas inexistente em qualquer camada. Pretendido = CSP emitida e verificada.
+  reasoning: Nenhuma ocorrência de Content-Security-Policy no repositório.
+  confidence_reason: Grep negativo em middleware e nginx.
+- id: C-07
+  topic: Contagem de feature flags (13 vs 14)
+  confidence: medium
+  claims:
+  - source: README.md
+    claim: Feature Flags (14 toggles, DB-backed).
+  - source: FEATURE_LIST.md §2/§9
+    claim: 13 toggles listados.
+  - source: backend/migrations/002,013,018,021
+    claim: Flags são inseridas por múltiplas migrações; 018 desativa todas por default.
+  interpretation: Número em doc é derivado e desatualizado; a fonte de verdade é o conjunto de linhas
+    em feature_flags. Nenhuma ação de produto; corrigir doc.
+  reasoning: Duas migrações posteriores alteram o conjunto, tornando qualquer contagem em prosa frágil.
+  confidence_reason: Conflito de contagem entre dois docs, ambos sem geração automática.
+- id: C-08
+  topic: Tabela health_checks órfã
+  confidence: high
+  claims:
+  - source: backend/migrations/008_create_health.up.sql
+    claim: Cria tabela health_checks.
+  - source: .claude/IMPROVEMENTS.md § 'health_checks table — orphaned'
+    claim: Nenhum código Go lê ou escreve a tabela.
+  - source: backend/cmd/health/main.go
+    claim: Health monitor é probe síncrono sem persistência.
+  interpretation: Ou wirear o monitor para gravar histórico, ou remover a tabela por migração nova. Ambos
+    coerentes; a doc de melhorias prefere wirear.
+  reasoning: Não é contradição de comportamento, é artefato sem propósito declarado.
+  confidence_reason: Doc de melhorias é explícito sobre a ausência de uso.
+- id: C-09
+  topic: Contagem de migrations e handlers no README
+  confidence: medium
+  claims:
+  - source: README.md (Backend Structure)
+    claim: '''13 SQL migrations'' e ''140 handlers''.'
+  - source: backend/migrations/
+    claim: 21 migrações .up.sql presentes.
+  interpretation: Docs numéricos defasados; corrigir ou remover números que não são gerados.
+  reasoning: Contagem real difere; nada no CI gera esses números.
+  confidence_reason: Contagem direta do diretório de migrações.
+- id: C-10
+  topic: Toast de atualização do service worker
+  confidence: high
+  claims:
+  - source: FEATURES/README
+    claim: Service Worker update toast.
+  - source: frontend/src/App.vue:4,60
+    claim: UpdateToast é importado e renderizado.
+  - source: auditoria de baseline (agente)
+    claim: Classificado como 'unwired'.
+  interpretation: 'A auditoria estava errada: o componente está montado. Mantido como capacidade existente
+    na base, não como lacuna.'
+  reasoning: Código em App.vue contradiz a classificação do agente; código vence por ser verificação direta.
+  confidence_reason: Import e uso confirmados por leitura do arquivo.
+unmapped_origin_capabilities:
+- repo: blueprint
+  capability: jwt-auth
+  name: JWT auth (access + refresh, httpOnly cookies)
+  reason: already_in_base
+  evidence:
+  - backend/internal/handlers/auth.go
+  - backend/pkg/middleware/middleware.go
+  - backend/pkg/config/config.go
+- repo: blueprint
+  capability: feature-flags
+  name: DB-backed feature flags + RequireFeature + admin toggle
+  reason: already_in_base
+  evidence:
+  - backend/pkg/middleware/feature_flags.go
+  - backend/internal/handlers/admin.go
+  - frontend/src/services/featureFlags.ts
+- repo: blueprint
+  capability: storage-abstraction
+  name: Pluggable storage abstraction (local | S3-compatible)
+  reason: already_in_base
+  evidence:
+  - backend/internal/domain/storage.go
+  - backend/internal/infrastructure/storage/factory.go
+  - backend/internal/infrastructure/storage/s3.go
+- repo: astral_project
+  capability: lgpd-self-service
+  name: Self-service de dados do titular (delete + export)
+  reason: not_promoted_yet
+  evidence:
+  - backend/internal/handlers/user_self.go
+- repo: blueprint
+  capability: stripe-payments
+  name: Stripe PaymentIntent + webhook + saved cards/customer
+  reason: already_in_base
+  evidence:
+  - backend/internal/handlers/payment.go
+  - backend/internal/handlers/stripe_customer.go
+  - backend/internal/handlers/user.go
+- repo: blueprint
+  capability: jobs-cron
+  name: DB-backed cron scheduler + job registry + execution history
+  reason: already_in_base
+  evidence:
+  - backend/internal/handlers/jobs.go
+  - backend/migrations/010_create_jobs.up.sql
+  - backend/cmd/server/main.go
+- repo: blueprint
+  capability: repository-pattern
+  name: Domain repository interfaces + pgx adapters
+  reason: already_in_base
+  evidence:
+  - backend/internal/domain/repository.go
+  - backend/internal/infrastructure/adapter.go
+  - backend/internal/infrastructure/sqlc/querier.go
+- repo: astral_project
+  capability: dual-wallet-credits
+  name: Carteira dupla de créditos/entitlements com débito atômico e estorno
+  reason: not_promoted_yet
+  evidence:
+  - backend/internal/handlers/credit_gate.go
+  - backend/migrations/054_dual_wallet.up.sql
+  - backend/internal/astro/middleware/billing.go
+- repo: umcentavo_monorepo
+  capability: UCM-025
+  name: Scheduler de jobs com registry, pause/resume/trigger-now e métricas por job
+  reason: not_promoted_yet
+  evidence:
+  - backend/internal/jobs/scheduler.go
+- repo: umcentavo_monorepo
+  capability: UCM-020
+  name: Pipeline de ingestão de documento/PDF (sniff→descriptografia→texto/imagens→extração LLM)
+  reason: not_promoted_yet
+  evidence:
+  - backend/internal/notes/pipeline.go
+  - backend/internal/notes/sniff.go
+  - backend/internal/notes/attachments.go
+- repo: blueprint
+  capability: pix-manual
+  name: PIX manual flow (BRCode + receipt upload + admin approval)
+  reason: already_in_base
+  evidence:
+  - backend/pkg/pix/brcode.go
+  - backend/internal/handlers/payment.go
+  - frontend/src/views/Admin/AdminPayments.vue
+- repo: blueprint
+  capability: upload-helper
+  name: Generic upload helper + prefix allowlist
+  reason: already_in_base
+  evidence:
+  - backend/internal/handlers/upload.go
+  - backend/internal/handlers/admin.go
+- repo: blueprint
+  capability: coupons
+  name: Coupon system (percentage/fixed, validity, min purchase, max uses)
+  reason: already_in_base
+  evidence:
+  - backend/internal/handlers/coupon.go
+  - backend/migrations/005_create_coupons.up.sql
+- repo: blueprint
+  capability: blog-content
+  name: Blog public + admin CRUD + RSS/Atom feeds
+  reason: already_in_base
+  evidence:
+  - backend/internal/handlers/blog.go
+  - backend/migrations/003_create_blog.up.sql
+  - .claude/PLAN.md
+- repo: blueprint
+  capability: admin-tools-hub
+  name: Admin tools hub (external tool links + health ping)
+  reason: already_in_base
+  evidence:
+  - backend/internal/handlers/tools.go
+  - backend/migrations/011_create_tools.up.sql
+  - frontend/src/views/Admin/AdminTools.vue
+- repo: blueprint
+  capability: user-profile
+  name: User profile (JSON address/metadata) + change password
+  reason: already_in_base
+  evidence:
+  - backend/internal/handlers/user.go
+  - backend/internal/domain/entity.go
+  - frontend/src/views/User/UserProfile.vue
+- repo: blueprint
+  capability: migrations-runner
+  name: Embedded SQL migrations runner
+  reason: already_in_base
+  evidence:
+  - backend/pkg/database/migrate.go
+  - backend/migrations/embed.go
+- repo: blueprint
+  capability: legal-pages
+  name: DB-backed legal pages + public slugs
+  reason: already_in_base
+  evidence:
+  - backend/internal/handlers/legal.go
+  - backend/migrations/014_create_legal_pages.up.sql
+  - frontend/src/views/LegalPage.vue
+- repo: astral_project
+  capability: artifact-reuse-fingerprint
+  name: Reuso de artefato entre usuários por fingerprint + artifact_key desacoplado
+  reason: not_promoted_yet
+  evidence:
+  - backend/migrations/056_astro_request_artifact_key.up.sql
+  - backend/migrations/060_synastry_artifact_key.up.sql
+  - backend/internal/astro/infrastructure/pg/astro_request_repo.go
+- repo: astral_project
+  capability: server-i18n-dictionary
+  name: Camada i18n server-side com dicionário único de termos
+  reason: not_promoted_yet
+  evidence:
+  - backend/internal/astro/i18n/i18n.go
+  - backend/internal/astro/i18n/i18n_test.go
+- repo: astral_project
+  capability: tz-normalization
+  name: Normalizador puro de timezone (offset/HH:MM → IANA)
+  reason: not_promoted_yet
+  evidence:
+  - backend/internal/astro/geo/tz_normalize.go
+- repo: astral_project
+  capability: geocoding-client
+  name: Cliente de geocoding (Nominatim) com interface substituível
+  reason: not_promoted_yet
+  evidence:
+  - backend/internal/astro/geo/nominatim.go
+  - backend/internal/astro/geo/geocoder.go
+- repo: astral_project
+  capability: identity-key-dedupe
+  name: Chave de identidade normalizada para deduplicação de entidades
+  reason: not_promoted_yet
+  evidence:
+  - backend/migrations/055_birth_profile_identity_key.up.sql
+  - backend/migrations/051_deduplicate_birth_profiles.up.sql
+- repo: astral_project
+  capability: artifact-download-ownership
+  name: Serviço de download de artefato com checagem de posse/staff e filename slugificado
+  reason: not_promoted_yet
+  evidence:
+  - backend/internal/handlers/download.go
+  - backend/internal/handlers/credit_gate.go
+- repo: eapbuild
+  capability: eap-sse-streaming
+  name: Padrão SSE com polling por id incremental e keepalive
+  reason: not_promoted_yet
+  evidence:
+  - backend/internal/handlers/logs.go
+  - backend/internal/handlers/applog.go
+- repo: eapbuild
+  capability: eap-cron-registry-seed
+  name: Scheduler de cron DB-backed com registry de handlers e seed idempotente no boot
+  reason: not_promoted_yet
+  evidence:
+  - backend/internal/handlers/jobs.go
+  - backend/cmd/server/cron_seed.go
+  - backend/cmd/server/cron_seed_test.go
+- repo: eapbuild
+  capability: eap-parser-cache-version
+  name: Cache content-addressed versionado por versão do parser
+  reason: not_promoted_yet
+  evidence:
+  - backend/cmd/parser-worker/main.go
+  - docs/PIPELINE.md
+- repo: blueprint
+  capability: password-reset-noop
+  name: Password reset / forgot-password (no-op)
+  reason: not_promoted_yet
+  evidence:
+  - backend/internal/handlers/auth.go
+  - frontend/src/stores/auth.ts
+  - frontend/src/views/ForgotPassword.vue
+- repo: blueprint
+  capability: payment-provider-interface-dead
+  name: Payment provider interface (claimed, absent)
+  reason: not_promoted_yet
+  evidence:
+  - backend/internal/handlers/payment.go
+  - backend/internal/domain/repository.go
+  - README.md
+- repo: blueprint
+  capability: blog-ai-stub
+  name: Blog AI generation (placeholder)
+  reason: not_promoted_yet
+  evidence:
+  - backend/internal/handlers/blog.go
+  - frontend/src/views/Admin/AdminBlog.vue
+  - FEATURE_LIST.md
+- repo: blueprint
+  capability: email-groups-crud
+  name: Email groups/subscriptions (CRUD only, no sending)
+  reason: not_promoted_yet
+  evidence:
+  - backend/internal/handlers/admin.go
+  - backend/migrations/006_create_email_system.up.sql
+  - frontend/src/views/Admin/AdminEmailGroups.vue
+- repo: astral_project
+  capability: pdf-render-abstraction
+  name: Abstração de render HTML→PDF (chromedp headless) com opções por documento
+  reason: not_promoted_yet
+  evidence:
+  - backend/internal/astro/infrastructure/pdf/chromedp.go
+  - backend/internal/astro/infrastructure/pdf/factory.go
+- repo: astral_project
+  capability: sharing-friendships
+  name: Modelo de amizades + compartilhamento de recursos
+  reason: not_promoted_yet
+  evidence:
+  - backend/migrations/048_create_friendships.up.sql
+  - backend/migrations/049_create_shared_maps.up.sql
+- repo: blueprint
+  capability: pix-auto-stub
+  name: PIX Auto (flag only, no gateway)
+  reason: not_promoted_yet
+  evidence:
+  - backend/internal/handlers/payment.go
+  - backend/migrations/020_create_pix_config.up.sql
+  - FEATURE_LIST.md
+- repo: blueprint
+  capability: ecommerce
+  name: E-commerce core (catalog, cart, orders, pre-sale, tracking, stock rollback)
+  reason: already_in_base
+  evidence:
+  - backend/internal/handlers/store.go
+  - frontend/src/stores/cart.ts
+  - frontend/src/views/Store/Checkout.vue
+- repo: blueprint
+  capability: health-checks-orphan
+  name: health_checks table (orphaned)
+  reason: low_leverage
+  evidence:
+  - backend/migrations/008_create_health.up.sql
+  - .claude/IMPROVEMENTS.md
+- repo: blueprint
+  capability: waitlist
+  name: Waitlist capture + admin listing
+  reason: already_in_base
+  evidence:
+  - backend/internal/handlers/waitlist.go
+  - frontend/src/components/landing/WaitlistForm.vue
+  - backend/migrations/009_create_waitlist.up.sql
+- repo: blueprint
+  capability: banner-system
+  name: Banner system (targeting, scheduling, ordering)
+  reason: already_in_base
+  evidence:
+  - backend/internal/handlers/admin.go
+  - frontend/src/views/Admin/AdminBanners.vue
+  - backend/migrations/007_create_content.up.sql
+- repo: blueprint
+  capability: linktree-brandkit
+  name: Linktree + Brand Kit admin modules
+  reason: already_in_base
+  evidence:
+  - backend/internal/handlers/admin.go
+  - frontend/src/views/Linktree.vue
+  - frontend/src/views/BrandKit.vue
+- repo: blueprint
+  capability: ci-pipeline
+  name: CI pipeline (security, build, e2e, release)
+  reason: already_in_base
+  evidence:
+  - .github/workflows/ci.yml
+  - .releaserc
+- repo: blueprint
+  capability: cd-deploy
+  name: 'CD: immutable release artifacts + remote activate/rollback'
+  reason: already_in_base
+  evidence:
+  - .github/workflows/deploy.yml
+  - scripts/deploy-native.sh
+  - scripts/deploy.sh
+- repo: eapbuild
+  capability: eap-deploy-workflow
+  name: Deploy encadeado no sucesso da CI, com stamp de commit e inventário do host
+  reason: not_promoted_yet
+  evidence:
+  - \.github/workflows/deploy.yml
+- repo: eapbuild
+  capability: e2e-ci-integration
+  name: 'CI e2e job: compose stack, health wait, artifact upload'
+  reason: not_promoted_yet
+  evidence:
+  - e2e/README.md
+  - playwright.config.ts
+- repo: umcentavo_monorepo
+  capability: UC-39
+  name: CI com job de e2e frontend e scripts legados
+  reason: not_promoted_yet
+  evidence:
+  - .github/workflows/ci.yml
+  - Makefile
+- repo: blueprint
+  capability: swagger
+  name: OpenAPI/Swagger docs + dev UI
+  reason: already_in_base
+  evidence:
+  - backend/docs/swagger/docs.go
+  - backend/cmd/server/main.go
+  - Makefile
+- repo: eapbuild
+  capability: design-migration-workflow
+  name: Documented design-system migration workflow (reference capture -> token tasks -> e2e review)
+  reason: not_promoted_yet
+  evidence:
+  - .claude/PLAN-DESIGN-MIGRATION.md
+  - docs/css-refs/EASYOBRA_DESIGN_SYSTEM.md
+  - frontend/DESIGN.md
+- repo: umcentavo_monorepo
+  capability: UCM-048
+  name: Análise de refatoração de legado com foco em segurança
+  reason: low_leverage
+  evidence:
+  - docs/REFACTOR_ANALYSIS.md
+  - docs/MIGRATION_GUIDE.md
+  - docs/PHASE5_RELEASE_READINESS_REPORT.md
+- repo: blueprint
+  capability: makefile-dx
+  name: Makefile DX targets
+  reason: already_in_base
+  evidence:
+  - Makefile
+- repo: umcentavo_monorepo
+  capability: UC-13
+  name: 'lefthook: pre-commit e pre-push paralelos'
+  reason: not_promoted_yet
+  evidence:
+  - lefthook.yml
+- repo: blueprint
+  capability: env-config-panel
+  name: Admin ENV config status / export / import
+  reason: already_in_base
+  evidence:
+  - backend/internal/handlers/envconfig.go
+  - frontend/src/views/Admin/AdminConfig.vue
+- repo: astral_project
+  capability: astral-fe-04
+  name: Catálogo dev de telas com MSW, fixtures e estados por query string
+  reason: not_promoted_yet
+  evidence:
+  - frontend/src/dev/screen-registry.ts
+  - frontend/src/dev/DevScreenRenderer.vue
+  - frontend/src/dev/DevScreenCatalog.vue
+- repo: astral_project
+  capability: makefile-dx
+  name: Makefile com categorias de teste, deadcode scan e agregados de CI
+  reason: not_promoted_yet
+  evidence:
+  - Makefile
+- repo: astral_project
+  capability: orchestration-watchdog
+  name: Protocolo de orquestração de agentes paralelos com watchdog e higiene de árvore
+  reason: not_promoted_yet
+  evidence:
+  - .claude/WATCHDOG.md
+  - tasks/lessons.md
+  - .claude/IMPROVEMENTS.md
+- repo: astral_project
+  capability: astral-fe-36
+  name: Badge de identificador de build (commit SHA injetado)
+  reason: not_promoted_yet
+  evidence:
+  - frontend/src/components/common/BuildIdentifier.vue
+  - frontend/vite.config.ts
+  - frontend/src/App.vue
+- repo: umcentavo_monorepo
+  capability: UCM-041
+  name: Ledger append-only de progresso multi-agente + reconstrução canônica de spec
+  reason: not_promoted_yet
+  evidence:
+  - .claude/WATCHDOG.md
+  - .claude/spec/evidence/_inventory.txt
+  - .claude/spec/evidence/_git_log.txt
+- repo: astral_project
+  capability: astral-fe-46
+  name: Workspace de lib Vue linkada via alias
+  reason: low_leverage
+  evidence:
+  - frontend/vite.config.ts
+  - frontend/libs/themed-chat
+- repo: blueprint
+  capability: api-client
+  name: API client with transparent 401 refresh retry
+  reason: already_in_base
+  evidence:
+  - frontend/src/services/api.ts
+  - frontend/src/stores/auth.ts
+- repo: astral_project
+  capability: astral-fe-09
+  name: Composable de preferências de acessibilidade + widget flutuante
+  reason: not_promoted_yet
+  evidence:
+  - frontend/src/composables/useAccessibility.ts
+  - frontend/src/components/common/AccessibilityBar.vue
+  - frontend/src/App.vue
+- repo: eapbuild
+  capability: accessibility-widget
+  name: In-app user accessibility preferences (theme / font-size / high-contrast)
+  reason: not_promoted_yet
+  evidence:
+  - frontend/src/composables/useAccessibility.ts
+  - frontend/src/components/common/AccessibilityBar.vue
+  - frontend/src/styles/tokens.css
+- repo: blueprint
+  capability: pwa-offline
+  name: PWA (VitePWA + Workbox runtime caching + manifest)
+  reason: already_in_base
+  evidence:
+  - frontend/vite.config.ts
+  - frontend/src/components/common/PwaInstallPrompt.vue
+- repo: astral_project
+  capability: astral-fe-12
+  name: Sistema de layout dirigido por route.meta + shell do app
+  reason: not_promoted_yet
+  evidence:
+  - frontend/src/App.vue
+  - frontend/src/router/index.ts
+  - frontend/e2e-full/FEATURES.md
+- repo: blueprint
+  capability: a11y-bar
+  name: Accessibility widget (theme / font-size / high-contrast)
+  reason: already_in_base
+  evidence:
+  - frontend/src/composables/useAccessibility.ts
+  - frontend/src/components/common/AccessibilityBar.vue
+- repo: blueprint
+  capability: dynamic-footer
+  name: Dynamic footer + site-module visibility service
+  reason: already_in_base
+  evidence:
+  - frontend/src/services/siteModules.ts
+  - frontend/src/components/common/DynamicFooter.vue
+- repo: astral_project
+  capability: astral-fe-16
+  name: Validação de formulário declarativa com Zod (mirror dos schemas de domínio)
+  reason: not_promoted_yet
+  evidence:
+  - frontend/src/views/Calcular.vue
+  - frontend/src/views/Onboarding.vue
+  - frontend/src/components/AstroForm.vue
+- repo: astral_project
+  capability: astral-fe-17
+  name: Cliente HTTP com CSRF de cookie, auto-refresh de 401 e metadados de rate limit
+  reason: not_promoted_yet
+  evidence:
+  - frontend/src/services/api.ts
+  - frontend/e2e-full/FINDINGS.md
+  - frontend/src/components/AstroForm.vue
+- repo: astral_project
+  capability: astral-fe-19
+  name: Prompt de instalação PWA com dismiss persistido e flag gate
+  reason: not_promoted_yet
+  evidence:
+  - frontend/src/components/common/PwaInstallPrompt.vue
+  - frontend/src/App.vue
+- repo: astral_project
+  capability: astral-fe-20
+  name: Composable de atualização de service worker + toast
+  reason: not_promoted_yet
+  evidence:
+  - frontend/src/composables/useServiceWorker.ts
+  - frontend/src/components/common/UpdateToast.vue
+- repo: astral_project
+  capability: astral-fe-23
+  name: 'UI de job assíncrono: polling com progresso, timeout e banner não-substitutivo'
+  reason: not_promoted_yet
+  evidence:
+  - frontend/src/components/AstroStatus.vue
+- repo: astral_project
+  capability: astral-fe-26
+  name: Tematização em runtime via stylesheet injetado keyed por [data-theme]
+  reason: not_promoted_yet
+  evidence:
+  - frontend/src/composables/useTheme.ts
+- repo: astral_project
+  capability: astral-fe-27
+  name: Carregador de módulos do site (flags + existência de conteúdo)
+  reason: not_promoted_yet
+  evidence:
+  - frontend/src/services/siteModules.ts
+  - frontend/src/App.vue
+- repo: astral_project
+  capability: astral-fe-29
+  name: Dedupe client-side por fingerprint espelhando a chave de cache do backend
+  reason: not_promoted_yet
+  evidence:
+  - frontend/src/utils/fingerprintClient.ts
+  - frontend/src/components/MyMaps.vue
+- repo: astral_project
+  capability: astral-fe-30
+  name: Payload de rascunho em query string (base64 URL-safe) + token de claim
+  reason: not_promoted_yet
+  evidence:
+  - frontend/src/utils/draft.ts
+  - frontend/src/utils/draftToken.ts
+- repo: astral_project
+  capability: astral-fe-32
+  name: Degradação graciosa quando o provedor de pagamento não está configurado
+  reason: not_promoted_yet
+  evidence:
+  - frontend/src/views/User/UserCards.vue
+  - frontend/e2e-full/FINDINGS.md
+- repo: astral_project
+  capability: astral-fe-34
+  name: Gestão de foco para deep links por hash
+  reason: not_promoted_yet
+  evidence:
+  - frontend/src/views/User/UserAccount.vue
+- repo: astral_project
+  capability: astral-fe-35
+  name: Registry de ícones FontAwesome tree-shaken + watcher DOM
+  reason: not_promoted_yet
+  evidence:
+  - frontend/src/icons.ts
+  - frontend/src/main.ts
+- repo: astral_project
+  capability: astral-fe-40
+  name: Tratamento global de prefers-reduced-motion com shortlist documentada
+  reason: not_promoted_yet
+  evidence:
+  - frontend/src/style.css
+  - docs/DESIGN.md
+- repo: astral_project
+  capability: astral-fe-42
+  name: Primitiva de seletor de data com navegação ±N dias
+  reason: not_promoted_yet
+  evidence:
+  - frontend/src/components/transits/TransitDatePicker.vue
+- repo: eapbuild
+  capability: feature-flags-service
+  name: Frontend feature-flag singleton with short-name aliasing
+  reason: not_promoted_yet
+  evidence:
+  - frontend/src/services/featureFlags.ts
+  - frontend/src/router/index.ts
+  - frontend/src/config/navConfig.ts
+- repo: eapbuild
+  capability: pinia-store-convention
+  name: 'Pinia setup-store convention: loading/error/reset + cache-first mutations'
+  reason: not_promoted_yet
+  evidence:
+  - frontend/src/stores/projects.ts
+  - frontend/src/stores/shareLinks.ts
+  - frontend/src/stores/adminAudit.ts
+- repo: umcentavo_monorepo
+  capability: UC-30
+  name: Store de tema dark-first com follow do sistema em tempo real
+  reason: not_promoted_yet
+  evidence:
+  - frontend/src/stores/ui.ts
+  - frontend/e2e/dark-mode.spec.ts
+- repo: umcentavo_monorepo
+  capability: UC-32
+  name: Composable de permissão/read-only (impersonação)
+  reason: not_promoted_yet
+  evidence:
+  - frontend/src/composables/usePermission.ts
+- repo: umcentavo_monorepo
+  capability: UC-33
+  name: Mapa declarativo de invalidação de cache por escopo de mutação
+  reason: not_promoted_yet
+  evidence:
+  - frontend/src/queries/portfolioInvalidation.ts
+- repo: umcentavo_monorepo
+  capability: UC-34
+  name: Leitor seguro de JSON em sessionStorage
+  reason: not_promoted_yet
+  evidence:
+  - frontend/src/utils/storage.ts
+- repo: umcentavo_monorepo
+  capability: UC-35
+  name: Prompt de atualização PWA com polling consciente de visibilidade
+  reason: not_promoted_yet
+  evidence:
+  - frontend/src/components/domain/PWAUpdatePrompt.vue
+- repo: blueprint
+  capability: design-tokens
+  name: CSS design tokens + runtime brand-kit theming
+  reason: not_promoted_yet
+  evidence:
+  - frontend/src/style.css
+  - frontend/src/composables/useTheme.ts
+  - backend/internal/handlers/admin.go
+- repo: astral_project
+  capability: astral-fe-31
+  name: Stripe Elements tematizados com tokens + confirmação sem reload
+  reason: not_promoted_yet
+  evidence:
+  - frontend/src/components/store/StripePaymentForm.vue
+  - frontend/src/components/store/StripeCardSetupForm.vue
+  - frontend/src/views/Store/Checkout.vue
+- repo: astral_project
+  capability: astral-fe-33
+  name: Shells responsivos de conta/admin (skip link, sidebar sticky, drawer com backdrop)
+  reason: not_promoted_yet
+  evidence:
+  - frontend/src/views/Admin/AdminLayout.vue
+  - frontend/src/views/Account/AccountLayout.vue
+- repo: eapbuild
+  capability: compact-density-modes
+  name: Persisted density/view modes with aggregation for dense lists
+  reason: not_promoted_yet
+  evidence:
+  - frontend/src/composables/useSidebarCompact.ts
+  - frontend/src/composables/useEapCompactMode.ts
+  - frontend/src/views/public/ViewerPortal.vue
+- repo: blueprint
+  capability: admin-panel
+  name: Admin panel (19 views) + shared layout
+  reason: already_in_base
+  evidence:
+  - frontend/src/views/Admin/AdminLayout.vue
+  - frontend/src/router/index.ts
+- repo: umcentavo_monorepo
+  capability: UC-37
+  name: Biblioteca de componentes reka-ui/shadcn-vue com registro components.json
+  reason: not_promoted_yet
+  evidence:
+  - frontend/components.json
+  - frontend/src/components/ui/
+- repo: blueprint
+  capability: operator-panel
+  name: Operator panel (ship orders, approve PIX)
+  reason: already_in_base
+  evidence:
+  - frontend/src/views/Operator/OperatorDashboard.vue
+  - frontend/src/router/index.ts
+- repo: blueprint
+  capability: pwa-update-toast-dead
+  name: PWA update toast (unwired)
+  reason: low_leverage
+  evidence:
+  - frontend/src/components/common/UpdateToast.vue
+  - frontend/src/composables/useServiceWorker.ts
+  - frontend/src/App.vue
+- repo: astral_project
+  capability: astral-fe-47
+  name: Correção de direcionalidade/hit-area com propriedades lógicas
+  reason: low_leverage
+  evidence:
+  - frontend/src/components/common/AccessibilityBar.vue
+- repo: astral_project
+  capability: astral-fe-48
+  name: Widget flutuante com reserva de área segura contra sobreposição de CTA/rodapé
+  reason: low_leverage
+  evidence:
+  - frontend/src/components/common/AccessibilityBar.vue
+  - frontend/src/components/common/BuildIdentifier.vue
+  - .ux-review/UX_REVIEW.md
+- repo: eapbuild
+  capability: eap-pwa-shell-consistency
+  name: Consistência de manifest/branding do PWA sob verificacao de grep
+  reason: low_leverage
+  evidence:
+  - .claude/PLAN-DESIGN-MIGRATION.md
+  - frontend/index.html
+- repo: eapbuild
+  capability: pwa-install-prompt
+  name: Feature-flagged PWA install prompt with dismissal memory
+  reason: low_leverage
+  evidence:
+  - frontend/src/components/common/PwaInstallPrompt.vue
+- repo: blueprint
+  capability: vps-scripts
+  name: VPS provisioning/ops script suite
+  reason: already_in_base
+  evidence:
+  - scripts/setup-vps.sh
+  - scripts/health.sh
+  - scripts/backup.sh
+- repo: blueprint
+  capability: systemd-units
+  name: systemd units (api + health)
+  reason: already_in_base
+  evidence:
+  - scripts/systemd/blueprint-api.service
+  - scripts/systemd/blueprint-health.service
+- repo: blueprint
+  capability: nginx-config
+  name: Nginx reverse proxy config (SSE, pprof allowlist, multi-service SPA)
+  reason: already_in_base
+  evidence:
+  - nginx/default.conf
+- repo: blueprint
+  capability: docker-compose-infra
+  name: docker-compose local infra stack
+  reason: already_in_base
+  evidence:
+  - docker-compose.yml
+- repo: astral_project
+  capability: embedded-migrations-runner
+  name: Migrations embutidas no binário com runner golang-migrate
+  reason: not_promoted_yet
+  evidence:
+  - backend/pkg/database/migrate.go
+  - backend/migrations/embed.go
+- repo: umcentavo_monorepo
+  capability: UCM-039
+  name: Exposição das ferramentas de observabilidade via subpaths no nginx
+  reason: not_promoted_yet
+  evidence:
+  - nginx/default.conf
+  - docker-compose.dev.yml
+- repo: eapbuild
+  capability: eap-worker-dockerfiles
+  name: Dockerfile dedicado por worker para dependências nativas (cgo/libredwg pinado)
+  reason: not_promoted_yet
+  evidence:
+  - backend/Dockerfile.parser-worker
+  - backend/Dockerfile
+- repo: blueprint
+  capability: audit-trail
+  name: Automatic admin audit-trail middleware
+  reason: already_in_base
+  evidence:
+  - backend/pkg/middleware/audit.go
+  - backend/migrations/012_create_logs.up.sql
+- repo: blueprint
+  capability: prometheus-metrics
+  name: Prometheus application metrics + middleware + /metrics
+  reason: already_in_base
+  evidence:
+  - backend/pkg/metrics/metrics.go
+  - backend/pkg/middleware/prometheus.go
+  - backend/cmd/server/main.go
+- repo: blueprint
+  capability: health-monitor
+  name: Standalone health-monitor binary (10 checks + dashboard + Telegram)
+  reason: already_in_base
+  evidence:
+  - backend/cmd/health/main.go
+  - FEATURE_LIST.md
+- repo: blueprint
+  capability: structured-logging
+  name: Structured logger (stdout + DB) + HTTP app-log middleware
+  reason: already_in_base
+  evidence:
+  - backend/pkg/logger/logger.go
+  - backend/pkg/middleware/applog.go
+  - backend/migrations/012_create_logs.up.sql
+- repo: blueprint
+  capability: healthz
+  name: Liveness/readiness endpoint
+  reason: already_in_base
+  evidence:
+  - backend/cmd/server/main.go
+  - nginx/default.conf
+- repo: blueprint
+  capability: pprof
+  name: Separate pprof server (gated)
+  reason: already_in_base
+  evidence:
+  - backend/cmd/server/main.go
+  - nginx/default.conf
+  - .claude/FUTURE_FEATURES.md
+- repo: blueprint
+  capability: observability-stack
+  name: Grafana/Prometheus provisioning + dashboard
+  reason: already_in_base
+  evidence:
+  - scripts/prometheus.yml
+  - scripts/grafana/provisioning/datasources/datasource.yml
+  - scripts/grafana/dashboards/blueprint.json
+- repo: astral_project
+  capability: periodic-metric-updater
+  name: Atualizador periódico de gauges a partir do banco
+  reason: not_promoted_yet
+  evidence:
+  - backend/pkg/metrics/metrics_updater.go
+- repo: eapbuild
+  capability: eap-app-log-middleware
+  name: Middleware de log de aplicação com skip de rotas ruidosas
+  reason: not_promoted_yet
+  evidence:
+  - backend/pkg/middleware/applog.go
+- repo: umcentavo_monorepo
+  capability: UC-36
+  name: Beacon de pageview no router afterEach
+  reason: not_promoted_yet
+  evidence:
+  - frontend/src/composables/usePageTracking.ts
+- repo: blueprint
+  capability: logs-viewer
+  name: SSE log streaming + filterable log/audit viewer + retention cleanup
+  reason: already_in_base
+  evidence:
+  - backend/internal/handlers/logs.go
+  - frontend/src/views/Admin/AdminLogs.vue
+  - frontend/src/views/Admin/AdminAudit.vue
+- repo: eapbuild
+  capability: eap-metrics-refresh-loop
+  name: Gauges operacionais recalculados de SQL a cada ciclo
+  reason: not_promoted_yet
+  evidence:
+  - backend/cmd/server/main.go
+  - backend/pkg/metrics/ai_cost.go
+- repo: astral_project
+  capability: error-source-label
+  name: Label de error source de cardinalidade limitada derivado do path
+  reason: low_leverage
+  evidence:
+  - backend/pkg/middleware/applog.go
+- repo: eapbuild
+  capability: eap-provider-credits-gauge
+  name: Polling de créditos do provider de IA para gauge operacional
+  reason: low_leverage
+  evidence:
+  - backend/cmd/server/main.go
+  - backend/pkg/metrics/metrics.go
+- repo: astral_project
+  capability: astral-fe-14
+  name: Bootstrapper idempotente de stack de e2e (seed via API + psql)
+  reason: not_promoted_yet
+  evidence:
+  - frontend/e2e-full/seed.sh
+  - frontend/e2e-full/playwright.config.ts
+- repo: umcentavo_monorepo
+  capability: UC-17
+  name: Sessão falsa / emulação de backend ausente para e2e
+  reason: not_promoted_yet
+  evidence:
+  - frontend/e2e/helpers/session.ts
+  - frontend/e2e/helpers/auth.ts
+- repo: umcentavo_monorepo
+  capability: UC-20
+  name: Passe de descoberta/probe antes da primeira captura
+  reason: not_promoted_yet
+  evidence:
+  - .ux-review/harness/probe.ts
+  - .ux-review/audits/probe.json
+- repo: umcentavo_monorepo
+  capability: UCM-010
+  name: Harness de regressão de ETL em PostgreSQL real sem Docker (pgserver) + fixtures compartilhadas
+  reason: not_promoted_yet
+  evidence:
+  - scripts/tests/legacy_fixtures.py
+  - scripts/test_migrate_corporate_flush.py
+  - scripts/test_portfolio_corporate_actions_mv.py
+- repo: umcentavo_monorepo
+  capability: UCM-024
+  name: Harness de repro de casos reais (antes→depois) de bugs de dado
+  reason: not_promoted_yet
+  evidence:
+  - scripts/verify_real_cases.py
+  - scripts/test_legacy_import_e2e.py
+- repo: blueprint
+  capability: lint-format
+  name: golangci-lint v2 config + commitlint/lefthook
+  reason: already_in_base
+  evidence:
+  - backend/.golangci.yml
+  - lefthook.yml
+  - commitlint.config.js
+- repo: blueprint
+  capability: e2e-playwright
+  name: Playwright e2e harness
+  reason: already_in_base
+  evidence:
+  - frontend/playwright.config.ts
+  - frontend/e2e/basic.spec.ts
+- repo: astral_project
+  capability: astral-fe-44
+  name: Loop audit→fix→verify com screenshots before/after e plano de correção versionado
+  reason: not_promoted_yet
+  evidence:
+  - frontend/.ux-review/FIX_PLAN.md
+  - frontend/.ux-review/UX_REVIEW.md
+  - frontend/.ux-review/comparisons/changed-shots.md
+- repo: astral_project
+  capability: astral-fe-45
+  name: Script de captura standalone por rotas reais (sem depender do harness da app)
+  reason: not_promoted_yet
+  evidence:
+  - .ux-review/capture.mjs.reference
+  - frontend/.ux-review/capture.mjs
+- repo: umcentavo_monorepo
+  capability: UCM-046
+  name: Entrypoints make unificados (test/lint/e2e/legacy-scripts)
+  reason: not_promoted_yet
+  evidence:
+  - Makefile
+  - backend/Makefile
+- repo: umcentavo_monorepo
+  capability: UC-40
+  name: Isolamento de rodadas escopadas/parciais com sufixo de fase
+  reason: not_promoted_yet
+  evidence:
+  - .ux-review/harness/audits.ts
+  - .ux-review/harness/capture.ts
+  - .ux-review/UX_REVIEW.md
+- repo: umcentavo_monorepo
+  capability: UC-43
+  name: Comparação pareada de screenshots antes/depois com relatório
+  reason: not_promoted_yet
+  evidence:
+  - .ux-review/comparisons/report.txt
+  - .ux-review/UX_REVIEW.md
+- repo: blueprint
+  capability: unit-tests
+  name: Unit test suites + backend mocks helper
+  reason: already_in_base
+  evidence:
+  - backend/internal/testutil/mocks.go
+  - backend/internal/handlers/auth_test.go
+  - frontend/src/services/__tests__/api.test.ts
+- repo: astral_project
+  capability: astral-fe-37
+  name: Suíte e2e hermética com stubs e convenção data-testid
+  reason: not_promoted_yet
+  evidence:
+  - frontend/e2e/critical-journey.spec.ts
+  - frontend/e2e/landing-flow.spec.ts
+  - frontend/e2e/dev-screen-catalog.spec.ts
+- repo: umcentavo_monorepo
+  capability: UC-26
+  name: Lentes de auditoria paralelas com achado estruturado (a11y/layout, cor/copy, tipografia)
+  reason: not_promoted_yet
+  evidence:
+  - .ux-review/pass-1/findings/accessibility-layout.md
+  - .ux-review/pass-1/findings/colors-writing.md
+  - .ux-review/pass-1/findings/ui-typography.md
+- repo: umcentavo_monorepo
+  capability: UC-28
+  name: Script de evidência visual com prova de rede e vídeo
+  reason: not_promoted_yet
+  evidence:
+  - .claude/visual/capture.mjs
+  - .claude/visual/evidence.json
+- repo: blueprint
+  capability: rbac
+  name: RBAC middleware + roles (admin/operator/user)
+  reason: already_in_base
+  evidence:
+  - backend/pkg/middleware/middleware.go
+  - backend/cmd/server/main.go
+  - frontend/src/router/index.ts
+- repo: blueprint
+  capability: rate-limit
+  name: Redis-backed rate limiting (per IP/email, per-route)
+  reason: already_in_base
+  evidence:
+  - backend/pkg/middleware/ratelimit.go
+  - backend/cmd/server/main.go
+- repo: umcentavo_monorepo
+  capability: UC-09
+  name: Sonda de vazamento de permissão entre usuários (duas sessões reais na API)
+  reason: not_promoted_yet
+  evidence:
+  - frontend/e2e-walkthrough/07-permissao.spec.ts
+- repo: blueprint
+  capability: request-size-limit
+  name: Request body size limit
+  reason: already_in_base
+  evidence:
+  - backend/pkg/middleware/security.go
+  - backend/cmd/server/main.go
+- repo: umcentavo_monorepo
+  capability: UCM-027
+  name: 'LGPD: export e apagamento de dados atravessando repositórios'
+  reason: not_promoted_yet
+  evidence:
+  - backend/internal/api/lgpd.go
+  - docs/adr/ai-assistant-contracts.md
+  - backend/internal/api/lgpd_delete_integration_test.go
+- repo: umcentavo_monorepo
+  capability: UCM-036
+  name: Detecção de código morto (golangci unused + deadcode; knip + depcheck)
+  reason: not_promoted_yet
+  evidence:
+  - Makefile
+  - backend/.golangci.yml
+- repo: blueprint
+  capability: sqlc
+  name: sqlc-generated type-safe queries
+  reason: already_in_base
+  evidence:
+  - backend/sqlc.yaml
+  - backend/internal/infrastructure/sqlc/querier.go
+  - .github/workflows/ci.yml
+notes:
+- O blueprint não possui histórico Git exportado em arquivo; recência foi julgada por mtime e por .claude/IMPROVEMENTS.md.
+- Os 3 derivados compartilham LICENSE, resources/, Makefile, scripts/ e go.work com a base — são forks,
+  não reescritas.
+- eapbuild usa o nome interno de produto 'buildmap' (/opt/buildmap, serviços buildmap-api/-parser/-ai/-notify).
+mapped_origin_capabilities:
+- feature: FEAT-001
+  repo: astral_project
+  capability: smtp-mailer
+- feature: FEAT-001
+  repo: eapbuild
+  capability: eap-email-sender-abstraction
+- feature: FEAT-001
+  repo: umcentavo_monorepo
+  capability: UCM-016
+- feature: FEAT-002
+  repo: astral_project
+  capability: password-reset-real
+- feature: FEAT-003
+  repo: blueprint
+  capability: email-verification-stub
+- feature: FEAT-003
+  repo: astral_project
+  capability: smtp-mailer
+- feature: FEAT-004
+  repo: eapbuild
+  capability: eap-notify-worker-decoupling
+- feature: FEAT-005
+  repo: astral_project
+  capability: prod-config-gate
+- feature: FEAT-006
+  repo: astral_project
+  capability: redacting-logger
+- feature: FEAT-007
+  repo: astral_project
+  capability: external-rest-api-apikeys
+- feature: FEAT-008
+  repo: astral_project
+  capability: invite-system
+- feature: FEAT-009
+  repo: astral_project
+  capability: tiered-ratelimits
+- feature: FEAT-010
+  repo: eapbuild
+  capability: eap-ratelimit-hardening
+- feature: FEAT-011
+  repo: blueprint
+  capability: brute-force-dead-settings
+- feature: FEAT-011
+  repo: umcentavo_monorepo
+  capability: UCM-032
+- feature: FEAT-012
+  repo: umcentavo_monorepo
+  capability: UCM-030
+- feature: FEAT-013
+  repo: eapbuild
+  capability: eap-owner-mask-helper
+- feature: FEAT-014
+  repo: eapbuild
+  capability: eap-rls-multitenant
+- feature: FEAT-014
+  repo: umcentavo_monorepo
+  capability: UCM-012
+- feature: FEAT-015
+  repo: umcentavo_monorepo
+  capability: UCM-031
+- feature: FEAT-015
+  repo: umcentavo_monorepo
+  capability: UCM-013
+- feature: FEAT-016
+  repo: eapbuild
+  capability: eap-per-route-body-limit
+- feature: FEAT-017
+  repo: eapbuild
+  capability: eap-clamav-scanner
+- feature: FEAT-020
+  repo: eapbuild
+  capability: eap-multi-worker-pipeline
+- feature: FEAT-020
+  repo: astral_project
+  capability: asynq-job-runtime
+- feature: FEAT-021
+  repo: eapbuild
+  capability: eap-stream-pel-recovery
+- feature: FEAT-022
+  repo: eapbuild
+  capability: eap-xack-anyway
+- feature: FEAT-022
+  repo: eapbuild
+  capability: eap-worker-concurrency-slots
+- feature: FEAT-023
+  repo: eapbuild
+  capability: eap-durable-job-state
+- feature: FEAT-023
+  repo: astral_project
+  capability: job-autoheal-reconciler
+- feature: FEAT-023
+  repo: eapbuild
+  capability: eap-reconcile-sweeper
+- feature: FEAT-024
+  repo: astral_project
+  capability: idempotent-stage-pipeline
+- feature: FEAT-024
+  repo: astral_project
+  capability: per-request-stage-repo
+- feature: FEAT-025
+  repo: eapbuild
+  capability: eap-migration-rollback-tolerance
+- feature: FEAT-025
+  repo: eapbuild
+  capability: eap-migration-ahead-tolerance
+- feature: FEAT-026
+  repo: eapbuild
+  capability: eap-retention-crons
+- feature: FEAT-027
+  repo: umcentavo_monorepo
+  capability: UCM-028
+- feature: FEAT-027
+  repo: astral_project
+  capability: public-anon-endpoints-redis-cache
+- feature: FEAT-028
+  repo: eapbuild
+  capability: eap-object-store-abstraction
+- feature: FEAT-028
+  repo: umcentavo_monorepo
+  capability: UCM-022
+- feature: FEAT-028
+  repo: astral_project
+  capability: storage-abstraction-cleanup
+- feature: FEAT-029
+  repo: eapbuild
+  capability: eap-two-phase-upload
+- feature: FEAT-030
+  repo: eapbuild
+  capability: eap-immutable-blob-quarantine
+- feature: FEAT-031
+  repo: eapbuild
+  capability: upload-reservation-token-memory-only
+- feature: FEAT-031
+  repo: eapbuild
+  capability: eap-pending-op-ttl-store
+- feature: FEAT-035
+  repo: umcentavo_monorepo
+  capability: UCM-008
+- feature: FEAT-036
+  repo: umcentavo_monorepo
+  capability: UCM-011
+- feature: FEAT-037
+  repo: umcentavo_monorepo
+  capability: UCM-021
+- feature: FEAT-037
+  repo: astral_project
+  capability: httpx-transport
+- feature: FEAT-038
+  repo: umcentavo_monorepo
+  capability: UCM-026
+- feature: FEAT-039
+  repo: umcentavo_monorepo
+  capability: UCM-009
+- feature: FEAT-040
+  repo: eapbuild
+  capability: eap-seeder-binary
+- feature: FEAT-040
+  repo: umcentavo_monorepo
+  capability: UCM-043
+- feature: FEAT-050
+  repo: astral_project
+  capability: llm-orchestrator
+- feature: FEAT-050
+  repo: eapbuild
+  capability: eap-ai-provider-abstraction
+- feature: FEAT-050
+  repo: umcentavo_monorepo
+  capability: UCM-029
+- feature: FEAT-051
+  repo: astral_project
+  capability: llm-streaming-sse
+- feature: FEAT-051
+  repo: umcentavo_monorepo
+  capability: UCM-029
+- feature: FEAT-052
+  repo: astral_project
+  capability: chat-sessions-moderation
+- feature: FEAT-052
+  repo: astral_project
+  capability: chat-context-provider
+- feature: FEAT-053
+  repo: astral_project
+  capability: llm-cost-accounting
+- feature: FEAT-054
+  repo: astral_project
+  capability: llm-feature-config-manager
+- feature: FEAT-054
+  repo: astral_project
+  capability: db-backed-system-config
+- feature: FEAT-055
+  repo: eapbuild
+  capability: eap-tool-use-validation
+- feature: FEAT-055
+  repo: eapbuild
+  capability: eap-tools-schema-parity
+- feature: FEAT-056
+  repo: umcentavo_monorepo
+  capability: UCM-014
+- feature: FEAT-056
+  repo: eapbuild
+  capability: ai-chat-panel
+- feature: FEAT-060
+  repo: umcentavo_monorepo
+  capability: UCM-001
+- feature: FEAT-060
+  repo: umcentavo_monorepo
+  capability: UCM-002
+- feature: FEAT-060
+  repo: astral_project
+  capability: prometheus-app-metrics
+- feature: FEAT-060
+  repo: eapbuild
+  capability: eap-prometheus-app-metrics
+- feature: FEAT-061
+  repo: umcentavo_monorepo
+  capability: UCM-003
+- feature: FEAT-061
+  repo: eapbuild
+  capability: eap-grafana-declarative
+- feature: FEAT-061
+  repo: astral_project
+  capability: prometheus-alerts-grafana
+- feature: FEAT-062
+  repo: umcentavo_monorepo
+  capability: UCM-004
+- feature: FEAT-062
+  repo: astral_project
+  capability: prometheus-alerts-grafana
+- feature: FEAT-063
+  repo: umcentavo_monorepo
+  capability: UCM-023
+- feature: FEAT-064
+  repo: umcentavo_monorepo
+  capability: UCM-005
+- feature: FEAT-065
+  repo: astral_project
+  capability: request-id-tracing
+- feature: FEAT-066
+  repo: astral_project
+  capability: sentry-integration
+- feature: FEAT-066
+  repo: astral_project
+  capability: astral-fe-07
+- feature: FEAT-067
+  repo: eapbuild
+  capability: eap-version-endpoint
+- feature: FEAT-067
+  repo: umcentavo_monorepo
+  capability: UC-23
+- feature: FEAT-067
+  repo: eapbuild
+  capability: build-badge-drift
+- feature: FEAT-068
+  repo: umcentavo_monorepo
+  capability: UCM-045
+- feature: FEAT-070
+  repo: astral_project
+  capability: ci-full-gate
+- feature: FEAT-070
+  repo: umcentavo_monorepo
+  capability: UCM-019
+- feature: FEAT-070
+  repo: eapbuild
+  capability: eap-ci-workflow
+- feature: FEAT-070
+  repo: astral_project
+  capability: astral-fe-39
+- feature: FEAT-071
+  repo: eapbuild
+  capability: eap-migrations-testcontainers
+- feature: FEAT-071
+  repo: umcentavo_monorepo
+  capability: UCM-035
+- feature: FEAT-071
+  repo: astral_project
+  capability: integration-harness-testcontainers
+- feature: FEAT-072
+  repo: eapbuild
+  capability: eap-native-deploy-rotate
+- feature: FEAT-072
+  repo: astral_project
+  capability: immutable-release-deploy
+- feature: FEAT-072
+  repo: umcentavo_monorepo
+  capability: UCM-017
+- feature: FEAT-073
+  repo: eapbuild
+  capability: eap-provision-idempotent
+- feature: FEAT-073
+  repo: eapbuild
+  capability: eap-provision-via-ci
+- feature: FEAT-073
+  repo: umcentavo_monorepo
+  capability: UCM-018
+- feature: FEAT-074
+  repo: eapbuild
+  capability: eap-systemd-hardening
+- feature: FEAT-074
+  repo: eapbuild
+  capability: eap-ops-crontab-as-code
+- feature: FEAT-075
+  repo: eapbuild
+  capability: eap-backup-retention-mirror
+- feature: FEAT-075
+  repo: umcentavo_monorepo
+  capability: UCM-044
+- feature: FEAT-076
+  repo: umcentavo_monorepo
+  capability: UCM-038
+- feature: FEAT-076
+  repo: eapbuild
+  capability: eap-mailhog-dev-trap
+- feature: FEAT-076
+  repo: umcentavo_monorepo
+  capability: UCM-015
+- feature: FEAT-076
+  repo: eapbuild
+  capability: eap-pgadmin-containerized
+- feature: FEAT-076
+  repo: umcentavo_monorepo
+  capability: UC-38
+- feature: FEAT-077
+  repo: umcentavo_monorepo
+  capability: UCM-034
+- feature: FEAT-078
+  repo: umcentavo_monorepo
+  capability: UCM-033
+- feature: FEAT-080
+  repo: umcentavo_monorepo
+  capability: UC-10
+- feature: FEAT-080
+  repo: umcentavo_monorepo
+  capability: UC-45
+- feature: FEAT-080
+  repo: eapbuild
+  capability: design-tokens
+- feature: FEAT-080
+  repo: astral_project
+  capability: astral-fe-01
+- feature: FEAT-080
+  repo: eapbuild
+  capability: marketing-product-token-split
+- feature: FEAT-081
+  repo: eapbuild
+  capability: token-lint-script
+- feature: FEAT-082
+  repo: eapbuild
+  capability: design-system-doc
+- feature: FEAT-082
+  repo: astral_project
+  capability: astral-fe-11
+- feature: FEAT-082
+  repo: eapbuild
+  capability: eap-frontend-design-tokens
+- feature: FEAT-083
+  repo: eapbuild
+  capability: a11y-layer
+- feature: FEAT-083
+  repo: eapbuild
+  capability: eap-a11y-shell
+- feature: FEAT-085
+  repo: astral_project
+  capability: astral-fe-08
+- feature: FEAT-085
+  repo: astral_project
+  capability: astral-fe-25
+- feature: FEAT-085
+  repo: astral_project
+  capability: astral-fe-43
+- feature: FEAT-085
+  repo: astral_project
+  capability: astral-fe-21
+- feature: FEAT-086
+  repo: eapbuild
+  capability: data-table-preferences
+- feature: FEAT-086
+  repo: umcentavo_monorepo
+  capability: UC-14
+- feature: FEAT-087
+  repo: umcentavo_monorepo
+  capability: UC-15
+- feature: FEAT-087
+  repo: eapbuild
+  capability: api-client-hardening
+- feature: FEAT-088
+  repo: astral_project
+  capability: astral-fe-10
+- feature: FEAT-088
+  repo: umcentavo_monorepo
+  capability: UC-31
+- feature: FEAT-089
+  repo: eapbuild
+  capability: router-guards-contract
+- feature: FEAT-089
+  repo: astral_project
+  capability: astral-fe-41
+- feature: FEAT-090
+  repo: eapbuild
+  capability: vite-ssg-prerender
+- feature: FEAT-090
+  repo: astral_project
+  capability: astral-fe-15
+- feature: FEAT-090
+  repo: astral_project
+  capability: astral-fe-06
+- feature: FEAT-091
+  repo: umcentavo_monorepo
+  capability: UC-24
+- feature: FEAT-091
+  repo: astral_project
+  capability: astral-fe-18
+- feature: FEAT-092
+  repo: eapbuild
+  capability: shell-primitives
+- feature: FEAT-092
+  repo: astral_project
+  capability: astral-fe-22
+- feature: FEAT-093
+  repo: eapbuild
+  capability: subscription-entitlement-gate
+- feature: FEAT-094
+  repo: eapbuild
+  capability: nav-config-declarative
+- feature: FEAT-095
+  repo: astral_project
+  capability: astral-fe-28
+- feature: FEAT-096
+  repo: umcentavo_monorepo
+  capability: UC-41
+- feature: FEAT-096
+  repo: astral_project
+  capability: astral-fe-24
+- feature: FEAT-097
+  repo: eapbuild
+  capability: upload-pipeline
+- feature: FEAT-101
+  repo: eapbuild
+  capability: public-share-viewer
+- feature: FEAT-101
+  repo: eapbuild
+  capability: eap-viewer-context
+- feature: FEAT-103
+  repo: blueprint
+  capability: dexie-offline-dead
+- feature: FEAT-110
+  repo: eapbuild
+  capability: e2e-playwright-harness
+- feature: FEAT-110
+  repo: eapbuild
+  capability: e2e-helpers-seed
+- feature: FEAT-110
+  repo: eapbuild
+  capability: eap-playwright-multi-spec
+- feature: FEAT-111
+  repo: eapbuild
+  capability: e2e-visual-regression
+- feature: FEAT-111
+  repo: eapbuild
+  capability: eap-visual-snapshots
+- feature: FEAT-112
+  repo: umcentavo_monorepo
+  capability: UC-05
+- feature: FEAT-113
+  repo: umcentavo_monorepo
+  capability: UC-02
+- feature: FEAT-113
+  repo: astral_project
+  capability: astral-fe-13
+- feature: FEAT-113
+  repo: umcentavo_monorepo
+  capability: UC-22
+- feature: FEAT-114
+  repo: umcentavo_monorepo
+  capability: UC-01
+- feature: FEAT-114
+  repo: astral_project
+  capability: astral-fe-02
+- feature: FEAT-115
+  repo: umcentavo_monorepo
+  capability: UC-03
+- feature: FEAT-115
+  repo: astral_project
+  capability: astral-fe-03
+- feature: FEAT-115
+  repo: umcentavo_monorepo
+  capability: UCM-007
+- feature: FEAT-116
+  repo: umcentavo_monorepo
+  capability: UC-04
+- feature: FEAT-117
+  repo: umcentavo_monorepo
+  capability: UC-06
+- feature: FEAT-118
+  repo: astral_project
+  capability: astral-fe-05
+- feature: FEAT-118
+  repo: umcentavo_monorepo
+  capability: UC-07
+- feature: FEAT-118
+  repo: umcentavo_monorepo
+  capability: UCM-006
+- feature: FEAT-119
+  repo: umcentavo_monorepo
+  capability: UC-08
+- feature: FEAT-119
+  repo: umcentavo_monorepo
+  capability: UC-21
+- feature: FEAT-120
+  repo: umcentavo_monorepo
+  capability: UC-16
+- feature: FEAT-120
+  repo: umcentavo_monorepo
+  capability: UC-19
+- feature: FEAT-121
+  repo: umcentavo_monorepo
+  capability: UC-27
+- feature: FEAT-122
+  repo: umcentavo_monorepo
+  capability: UC-18
+- feature: FEAT-122
+  repo: umcentavo_monorepo
+  capability: UC-44
+- feature: FEAT-123
+  repo: eapbuild
+  capability: e2e-tab-keyboard-a11y
+- feature: FEAT-123
+  repo: eapbuild
+  capability: e2e-rbac-auth-specs
+- feature: FEAT-124
+  repo: eapbuild
+  capability: testid-convention
+- feature: FEAT-125
+  repo: astral_project
+  capability: e2e-inprocess-harness
+- feature: FEAT-125
+  repo: astral_project
+  capability: testutil-fakes
+- feature: FEAT-125
+  repo: eapbuild
+  capability: eap-narrow-interfaces
+- feature: FEAT-126
+  repo: astral_project
+  capability: golden-harness
+- feature: FEAT-126
+  repo: eapbuild
+  capability: eap-snapshot-regression
+- feature: FEAT-127
+  repo: eapbuild
+  capability: eap-guard-test-discipline
+- feature: FEAT-127
+  repo: umcentavo_monorepo
+  capability: UCM-040
+- feature: FEAT-128
+  repo: astral_project
+  capability: prompt-version-hash-gate
+- feature: FEAT-129
+  repo: eapbuild
+  capability: eap-sql-explain-test
+- feature: FEAT-130
+  repo: umcentavo_monorepo
+  capability: UC-29
+- feature: FEAT-130
+  repo: umcentavo_monorepo
+  capability: UCM-049
+- feature: FEAT-131
+  repo: eapbuild
+  capability: eap-deadcode-tooling
+- feature: FEAT-131
+  repo: umcentavo_monorepo
+  capability: UC-12
+- feature: FEAT-131
+  repo: umcentavo_monorepo
+  capability: UC-42
+- feature: FEAT-131
+  repo: umcentavo_monorepo
+  capability: UC-11
+- feature: FEAT-132
+  repo: eapbuild
+  capability: eap-golangci-hardened
+- feature: FEAT-133
+  repo: astral_project
+  capability: astral-fe-38
+- feature: FEAT-133
+  repo: eapbuild
+  capability: vitest-harness
+- feature: FEAT-133
+  repo: eapbuild
+  capability: smoke-tests-convention
+- feature: FEAT-140
+  repo: umcentavo_monorepo
+  capability: UCM-047
+- feature: FEAT-141
+  repo: eapbuild
+  capability: eap-pipeline-living-doc
+- feature: FEAT-142
+  repo: umcentavo_monorepo
+  capability: UC-22
+- feature: FEAT-142
+  repo: astral_project
+  capability: astral-fe-13
+- feature: FEAT-143
+  repo: eapbuild
+  capability: eap-review-pipeline-artifacts
+- feature: FEAT-144
+  repo: eapbuild
+  capability: eap-makefile-entrypoint
+- feature: FEAT-144
+  repo: umcentavo_monorepo
+  capability: UC-25
+- feature: FEAT-145
+  repo: umcentavo_monorepo
+  capability: UCM-037
+- feature: FEAT-145
+  repo: eapbuild
+  capability: eap-lefthook
+- feature: FEAT-145
+  repo: eapbuild
+  capability: lefthook-hooks
+- feature: FEAT-146
+  repo: astral_project
+  capability: dev-bypass-flags
+- feature: FEAT-147
+  repo: eapbuild
+  capability: eap-config-env-struct
+- feature: FEAT-148
+  repo: astral_project
+  capability: runtime-hot-swap
+- feature: FEAT-148
+  repo: astral_project
+  capability: db-backed-system-config
+- feature: FEAT-149
+  repo: eapbuild
+  capability: eap-dormant-subsystem-flag
+- feature: FEAT-150
+  repo: umcentavo_monorepo
+  capability: UCM-042
+- feature: FEAT-018
+  repo: blueprint
+  capability: graceful-shutdown
+- feature: FEAT-018
+  repo: astral_project
+  capability: graceful-lifecycle-ctx
+- feature: FEAT-018
+  repo: astral_project
+  capability: asynq-observability
+- feature: FEAT-019
+  repo: blueprint
+  capability: error-handling
+- feature: FEAT-032
+  repo: blueprint
+  capability: security-headers
+- feature: FEAT-032
+  repo: astral_project
+  capability: csrf-audit-applog-middlewares
+packaging_analysis:
+  question: O blueprint deveria virar biblioteca/pacote importável em vez de ser forkado?
+  verdict: 'Parcialmente. A lógica que se quer compartilhar vive em backend/internal/ (44 arquivos), que
+    Go proíbe importar de outro módulo. Sem uma extração para módulos próprios não existe superfície importável
+    além de backend/pkg/. O caminho correto é híbrido: fork do shell + import dos kits.'
+  module_identity:
+  - repo: blueprint
+    module: github.com/afa/blueprint/backend
+    go_work: use ./backend
+  - repo: astral_project
+    module: github.com/afa/astral/backend
+    go_work: use ./backend
+  - repo: eapbuild
+    module: github.com/GSEL-Eng/eapbuild/backend
+    go_work: use ./backend
+  - repo: umcentavo_monorepo
+    module: github.com/umcentavo/backend
+    go_work: ausente
+  divergence_matrix:
+  - area: backend/pkg
+    blueprint_files: 16
+    blueprint_lines: 1188
+    identical:
+      astral_project: 5/16
+      eapbuild: 3/16
+      umcentavo_monorepo: 0/16 (backend/pkg inexistente)
+  - area: backend/internal
+    blueprint_files: 44
+    identical:
+      astral_project: 0/23 comuns
+      eapbuild: 0/16 comuns
+      umcentavo_monorepo: 0 comuns
+  - area: backend/migrations
+    blueprint_files: 22
+    identical:
+      astral_project: 22/22
+      eapbuild: 21/22
+      umcentavo_monorepo: 0/1
+  - area: scripts
+    blueprint_files: 23
+    identical:
+      astral_project: 1/19 comuns
+      eapbuild: 1/18 comuns
+      umcentavo_monorepo: 0 comuns
+  - area: frontend/services
+    blueprint_files: 4
+    identical:
+      astral_project: 1/4
+      eapbuild: 3/4
+      umcentavo_monorepo: 0/1
+  - area: frontend/stores
+    blueprint_files: 4
+    identical:
+      astral_project: 2/4
+      eapbuild: 2/4
+      umcentavo_monorepo: 0/1
+  - area: frontend/utils
+    blueprint_files: 1
+    identical:
+      astral_project: 1/1
+      eapbuild: 1/1
+      umcentavo_monorepo: 1/1
+  reinventions:
+  - concern: email
+    forks:
+    - astral_project
+    - eapbuild
+    - umcentavo_monorepo
+    paths:
+    - 'astral: backend/pkg/email (3 arquivos/336 linhas)'
+    - 'eapbuild: backend/pkg/email (8/1209)'
+    - 'umcentavo: backend/internal/email (10/1805)'
+    note: três contratos independentes para o mesmo problema; FEAT-001 escolheu o do eapbuild como base
+  - concern: metrics
+    forks:
+    - astral_project
+    - eapbuild
+    - umcentavo_monorepo
+    paths:
+    - 'astral: backend/pkg/metrics'
+    - 'eapbuild: backend/pkg/metrics'
+    - 'umcentavo: backend/internal/metrics (3/439)'
+  - concern: middleware
+    forks:
+    - astral_project
+    - eapbuild
+    - umcentavo_monorepo
+    paths:
+    - 'blueprint: 55 linhas em middleware.go'
+    - 'eapbuild: 81 linhas'
+    - 'astral: 69 linhas'
+    - 'umcentavo: backend/internal/api/middleware (23/2223)'
+    note: reescrito em 3 de 3 forks, sem nenhum arquivo byte-idêntico
+  - concern: email de reset de senha
+    forks:
+    - astral_project
+    - eapbuild
+    paths:
+    - 'astral: backend/internal/handlers/auth.go:484 ResetPassword'
+    - 'eapbuild: backend/internal/handlers/auth.go:458 ResetPassword'
+    note: o BLOCKER GAP-002 foi corrigido de forma independente em 2 forks e segue aberto no blueprint
+  kit_gate:
+  - reinterpretado/reinventado em >=2 forks
+  - drift > 0 (não sobreviveu byte-idêntico em nenhum fork)
+  - zero import de backend/internal/**
+  - configuração por struct explícita, sem variável global de pacote
+  gate_evaluation:
+  - candidate: backend/pkg/database, backend/pkg/pix/brcode
+    passes: false
+    reason: drift 0 — copiar é mais barato que versionar; extrair apenas como piloto barato de pipeline
+      de release
+  - candidate: metrics
+    passes: true
+  - candidate: email
+    passes: true
+  - candidate: storage (S3/presign)
+    passes: true
+  - candidate: queue/streams
+    passes: true
+  - candidate: middleware
+    passes: false
+    reason: drift 100% e acoplamento a papel/tenant/auditoria; requer decomposição prévia
+  - candidate: config
+    passes: false
+    reason: reescrito em 2/2 forks; é onde o app se acopla
+  - candidate: migrations
+    passes: false
+    reason: ordem, drift e dados fazem da migração propriedade do app
+  cost_notes:
+  - Cada kit exigido por 3 apps vivos = 3 pins; sem dono e tags, recria-se fork mais uma camada.
+  - Importar N kits custa N passos de wire-up no main; sem gerador (FEAT-162) os kits não são adotados.
+  - 'Ponto de virada medido: corrigir um GAP de segurança passa a exigir N commits — já é o caso (GAP-002,
+    GAP-011, GAP-032).'

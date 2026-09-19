@@ -80,7 +80,7 @@ onMounted(load)
   align-items: center;
   justify-content: space-between;
   padding: 14px 0;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .flag-info {
@@ -90,9 +90,9 @@ onMounted(load)
 }
 
 .flag-key {
-  font-family: var(--mono);
+  font-family: var(--font-mono);
   font-size: 14px;
-  color: var(--text-h);
+  color: var(--color-text-heading);
 }
 
 .flag-status {
@@ -102,13 +102,13 @@ onMounted(load)
 }
 
 .flag-status.enabled {
-  background: rgba(72, 187, 120, 0.15);
-  color: #48bb78;
+  background: var(--color-success-bg);
+  color: var(--color-success);
 }
 
 .flag-status.disabled {
-  background: var(--code-bg);
-  color: var(--text);
+  background: var(--color-surface-sunken);
+  color: var(--color-text);
 }
 
 .toggle {
@@ -128,7 +128,7 @@ onMounted(load)
 .slider {
   position: absolute;
   inset: 0;
-  background: var(--border);
+  background: var(--color-border);
   border-radius: 24px;
   transition: background 0.2s;
 }
@@ -146,16 +146,11 @@ onMounted(load)
 }
 
 .toggle input:checked + .slider {
-  background: var(--accent);
+  background: var(--color-accent);
 }
 
 .toggle input:checked + .slider::before {
   transform: translateX(20px);
 }
 
-.error {
-  color: #e53e3e;
-  margin-bottom: 12px;
-  font-size: 14px;
-}
 </style>

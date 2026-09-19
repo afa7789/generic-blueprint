@@ -47,7 +47,7 @@ O Blueprint já vem com tudo que você precisa:
 ### Loja e Pagamentos
 - **Stripe** - uma vez e recorrente
 - **PIX** - automático ou manual (cliente envia comprovante)
-- **Carrinho** - persiste no IndexedDB
+- **Carrinho** - persiste no localStorage
 - **Cupons e descontos** - por grupo de usuário
 - **Pré-venda** - venda antecipada com estoque控制
 
@@ -59,7 +59,6 @@ O Blueprint já vem com tudo que você precisa:
 ### Frontend Profissional
 - **PWA** - funciona offline, instalável
 - **Performance** - lazy loading, code splitting, WebP/AVIF, critical CSS
-- **IndexedDB** - dados locais com Dexie
 - **Pinia** - state management moderno
 
 ## O melhor: feature flags

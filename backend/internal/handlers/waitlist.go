@@ -30,20 +30,20 @@ type WaitlistRequest struct {
 func (h *WaitlistHandler) AddToWaitlist(c *fiber.Ctx) error {
 	var req WaitlistRequest
 	if err := c.BodyParser(&req); err != nil || req.Email == "" {
-		return c.Status(400).JSON(fiber.Map{"error": "email is required"})
+		return fiber.NewError(fiber.StatusBadRequest, "email is required")
 	}
 
 	exists, err := h.waitlist.ExistsByEmail(c.Context(), req.Email)
 	if err != nil {
-		return c.Status(500).JSON(fiber.Map{"error": "internal error"})
+		return err
 	}
 	if exists {
-		return c.Status(409).JSON(fiber.Map{"error": "email already on waitlist"})
+		return fiber.NewError(fiber.StatusConflict, "email already on waitlist")
 	}
 
 	entry := &domain.WaitlistEntry{Email: req.Email, Name: &req.Name}
 	if err := h.waitlist.Add(c.Context(), entry); err != nil {
-		return c.Status(500).JSON(fiber.Map{"error": "failed to add to waitlist"})
+		return err
 	}
 
 	return c.Status(201).JSON(fiber.Map{"message": "added to waitlist", "email": req.Email})
@@ -59,7 +59,7 @@ func (h *WaitlistHandler) AddToWaitlist(c *fiber.Ctx) error {
 func (h *WaitlistHandler) GetWaitlist(c *fiber.Ctx) error {
 	entries, err := h.waitlist.List(c.Context())
 	if err != nil {
-		return c.Status(500).JSON(fiber.Map{"error": "failed to fetch waitlist"})
+		return err
 	}
 	return c.JSON(entries)
 }

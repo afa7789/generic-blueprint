@@ -1,0 +1,77 @@
+name: Provision production services
+
+# Provisioning is idempotent: re-running it on an already-provisioned host
+# converges instead of duplicating resources (no secret rotation, no duplicate
+# users/dirs/units, optional ops services that fail do not abort the run).
+# It is manual-only on purpose — it touches the production host — and the
+# confirm input keeps an accidental dispatch from applying it.
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type "provision" to apply the idempotent provisioning on the VPS'
+        required: true
+        type: string
+
+concurrency:
+  group: production
+  cancel-in-progress: false
+
+jobs:
+  provision:
+    if: inputs.confirm == 'provision'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate secrets
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          ADMIN_IP: ${{ secrets.ADMIN_IP }}
+        run: |
+          set -euo pipefail
+          missing=0
+          for name in VPS_SSH_KEY VPS_HOST VPS_USER; do
+            if [ -z "${!name:-}" ]; then
+              echo "::error::$name is not set — add it to the production environment secrets"
+              missing=1
+            fi
+          done
+          [ "$missing" -eq 0 ] || exit 1
+          if [ -z "${ADMIN_IP:-}" ]; then
+            echo "::warning::ADMIN_IP is not set — ports 8081/3000/9090 stay closed by the firewall"
+          fi
+
+      - name: Configure SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/blueprint_deploy
+          chmod 600 ~/.ssh/blueprint_deploy
+          ssh-keyscan -H "$VPS_HOST" >> ~/.ssh/known_hosts
+
+      # Ephemeral config: the secrets live only in this runner's environment and
+      # in the SSH key written above, which the runner discards afterwards.
+      - name: Upload provisioning scripts
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          SSH="ssh -i $HOME/.ssh/blueprint_deploy -o IdentitiesOnly=yes"
+          rsync -az --delete -e "$SSH" \
+            scripts/ "$VPS_USER@$VPS_HOST:/opt/blueprint/scripts/"
+
+      - name: Provision
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          ADMIN_IP: ${{ secrets.ADMIN_IP }}
+        run: |
+          ssh -i ~/.ssh/blueprint_deploy -o IdentitiesOnly=yes \
+            "$VPS_USER@$VPS_HOST" \
+            "sudo -n env ADMIN_IP='${ADMIN_IP:-}' bash /opt/blueprint/scripts/setup-vps.sh"

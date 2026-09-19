@@ -31,14 +31,14 @@
       </thead>
       <tbody>
         <tr v-if="filteredProducts.length === 0">
-          <td colspan="6" class="empty-row">No products yet.</td>
+          <td colspan="6"><EmptyState title="No products yet." icon="fa-box" /></td>
         </tr>
         <tr v-for="product in filteredProducts" :key="product.id">
           <td>{{ product.name }}</td>
           <td>{{ categoryName(product.category_id) }}</td>
           <td>{{ formatCurrency(product.price) }}</td>
           <td>{{ product.stock }}</td>
-          <td><span class="status-badge" :class="product.is_active ? 'status-active' : 'status-inactive'">{{ product.is_active ? 'Active' : 'Inactive' }}</span></td>
+          <td><StatusBadge :tone="product.is_active ? 'success' : 'neutral'" :label="product.is_active ? 'Active' : 'Inactive'" /></td>
           <td class="actions">
             <button @click="openEdit(product)" class="btn btn-ghost btn-sm">Edit</button>
             <button @click="deleteProduct(product.id)" class="btn btn-danger btn-sm">Delete</button>
@@ -128,6 +128,8 @@ Camiseta Blueprint,Tamanho único,3500</pre>
 import { computed, onMounted, ref } from 'vue'
 import { api } from '../../services/api'
 import HelperBox from '../../components/admin/HelperBox.vue'
+import StatusBadge from '../../components/common/StatusBadge.vue'
+import EmptyState from '../../components/common/EmptyState.vue'
 import { formatCurrency } from '../../utils/currency'
 
 interface Category {
@@ -146,7 +148,6 @@ interface Product {
   is_active: boolean
   emoji?: string
 }
-
 
 const products = ref<Product[]>([])
 const categories = ref<Category[]>([])
@@ -335,18 +336,10 @@ onMounted(fetchData)
   font-size: 13px;
 }
 
-.loading, .empty-row {
+.loading {
   text-align: center;
-  color: var(--text);
+  color: var(--color-text-muted);
   padding: 32px;
-}
-
-.error {
-  color: #ef4444;
-  padding: 12px;
-  border: 1px solid #ef4444;
-  border-radius: 6px;
-  margin-bottom: 16px;
 }
 
 .data-table {
@@ -359,104 +352,22 @@ onMounted(fetchData)
 .data-table td {
   text-align: left;
   padding: 12px 16px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .data-table th {
-  color: var(--text);
+  color: var(--color-text);
   font-weight: 500;
-  background: var(--code-bg);
+  background: var(--color-surface-sunken);
 }
 
 .data-table tr:hover td {
-  background: var(--social-bg);
+  background: var(--color-surface-subtle);
 }
-
-.status-badge {
-  display: inline-block;
-  padding: 2px 8px;
-  border-radius: 4px;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.status-active { background: rgba(34, 197, 94, 0.15); color: #16a34a; }
-.status-inactive { background: rgba(107, 114, 128, 0.15); color: #6b7280; }
 
 .actions {
   display: flex;
   gap: 8px;
-}
-
-.btn {
-  padding: 8px 16px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  cursor: pointer;
-  font-size: 14px;
-  background: var(--bg);
-  color: var(--text);
-  transition: box-shadow 0.2s;
-  font-family: inherit;
-}
-
-.btn-sm {
-  padding: 4px 10px;
-  font-size: 13px;
-}
-
-.btn-primary {
-  background: var(--accent);
-  color: white;
-  border-color: var(--accent);
-}
-
-.btn-danger {
-  background: rgba(239, 68, 68, 0.1);
-  color: #ef4444;
-  border-color: rgba(239, 68, 68, 0.3);
-}
-
-.btn-ghost {
-  background: transparent;
-}
-
-.btn:hover:not(:disabled) {
-  box-shadow: var(--shadow);
-}
-
-.btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-.modal-overlay {
-  position: fixed;
-  inset: 0;
-  background: rgba(0, 0, 0, 0.5);
-  display: flex;
-  align-items: flex-start;
-  justify-content: center;
-  padding: 32px 16px;
-  z-index: 100;
-  overflow-y: auto;
-}
-
-.modal {
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 32px;
-  width: 100%;
-  max-width: 560px;
-}
-
-.modal h2 {
-  margin: 0 0 24px;
-}
-
-.form-group {
-  margin-bottom: 16px;
 }
 
 .form-row {
@@ -466,11 +377,8 @@ onMounted(fetchData)
 }
 
 .form-group label {
-  display: block;
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--text);
   margin-bottom: 6px;
+  display: block;
 }
 
 .checkbox-group label {
@@ -483,10 +391,10 @@ onMounted(fetchData)
 .input {
   width: 100%;
   padding: 10px 12px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: 6px;
-  background: var(--bg);
-  color: var(--text-h);
+  background: var(--color-surface);
+  color: var(--color-text-heading);
   font-size: 14px;
   box-sizing: border-box;
   font-family: inherit;
@@ -498,23 +406,14 @@ onMounted(fetchData)
 }
 
 .input:focus {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--color-accent);
   outline-offset: -1px;
 }
 
 .field-error {
-  color: #ef4444;
+  color: var(--color-danger);
   font-size: 13px;
   margin: 8px 0 0;
-}
-
-.modal-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 12px;
-  margin-top: 24px;
-  border-top: 1px solid var(--border);
-  padding-top: 20px;
 }
 
 .header-actions {
@@ -524,30 +423,30 @@ onMounted(fetchData)
 
 .import-hint {
   font-size: 13px;
-  color: var(--text);
+  color: var(--color-text);
   margin: 0 0 8px;
 }
 
 .import-hint code {
   font-size: 12px;
   padding: 2px 6px;
-  background: var(--code-bg);
+  background: var(--color-surface-sunken);
   border-radius: 3px;
 }
 
 .import-example {
   font-size: 12px;
-  background: var(--code-bg);
+  background: var(--color-surface-sunken);
   padding: 12px;
   border-radius: 6px;
   margin: 0 0 12px;
   overflow-x: auto;
-  font-family: var(--mono);
-  color: var(--text);
+  font-family: var(--font-mono);
+  color: var(--color-text);
 }
 
 .import-success {
-  color: #16a34a;
+  color: var(--color-success);
   font-size: 13px;
 }
 </style>

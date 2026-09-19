@@ -1,9 +1,70 @@
 global:
   scrape_interval: 15s
 
+# Rule files are versioned next to this config and mounted read-only at
+# /etc/prometheus/rules (T-29 / FEAT-062). Every expression in them names a
+# metric the backend registers in backend/pkg/metrics or backend/cmd/server,
+# so a rule cannot outlive the family it watches unnoticed.
+rule_files:
+  - /etc/prometheus/rules/*.yml
+
+# Alerts go to Alertmanager, which routes them by severity and inhibits the
+# warning layer while a critical of the same target is firing. In the dev stack
+# the container is named `alertmanager`; a native deployment points this at its
+# own endpoint.
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ['alertmanager:9093']
+
 scrape_configs:
   - job_name: 'blueprint-api'
     metrics_path: /metrics
     scheme: http
     static_configs:
       - targets: ['backend:8080']
+
+  - job_name: 'postgres'
+    static_configs:
+      - targets: ['postgres-exporter:9187']
+
+  - job_name: 'redis'
+    static_configs:
+      - targets: ['redis-exporter:9121']
+
+  # External probes (FEAT-064): the blackbox exporter measures reachability and
+  # certificate expiry from outside the process, which the internal health
+  # monitor cannot see. `probe_success` and `probe_ssl_earliest_cert_expiry`
+  # come from the exporter; the second job's target is the deployment's public
+  # hostname, replaceable per environment.
+  - job_name: 'blackbox-http'
+    metrics_path: /probe
+    params:
+      module: [http_2xx]
+    static_configs:
+      - targets:
+          - http://nginx/healthz
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter:9115
+
+  - job_name: 'blackbox-https'
+    metrics_path: /probe
+    params:
+      module: [https_2xx]
+    static_configs:
+      # Placeholder external target: swap for this deployment's public hostname
+      # so the certificate that is actually served is the one measured.
+      - targets:
+          - https://example.com
+    relabel_configs:
+      - source_labels: [__address__]
+        target_label: __param_target
+      - source_labels: [__param_target]
+        target_label: instance
+      - target_label: __address__
+        replacement: blackbox-exporter:9115

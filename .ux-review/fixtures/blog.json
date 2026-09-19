@@ -1,0 +1,37 @@
+[
+  {
+    "match": "GET /api/v1/blog",
+    "body": {
+      "data": [
+        {
+          "id": "b-1",
+          "title": "Welcome to Blueprint",
+          "slug": "hello-blueprint",
+          "excerpt": "Deterministic fixture post used by the UX review pipeline.",
+          "cover_image": null,
+          "published_at": "2026-01-01T00:00:00Z",
+          "created_at": "2026-01-01T00:00:00Z"
+        }
+      ],
+      "total": 1,
+      "page": 1,
+      "limit": 9
+    },
+    "states": { "empty": { "body": { "data": [], "total": 0, "page": 1, "limit": 9 } } }
+  },
+  {
+    "match": "GET /api/v1/blog/:slug",
+    "body": {
+      "id": "b-1",
+      "title": "Welcome to Blueprint",
+      "slug": "hello-blueprint",
+      "content": "Deterministic fixture post used by the UX review pipeline.",
+      "cover_image": null,
+      "author": "Blueprint Team",
+      "published_at": "2026-01-01T00:00:00Z"
+    },
+    "states": {
+      "error": { "status": 404, "body": { "error": "post not found", "code": "NOT_FOUND" } }
+    }
+  }
+]

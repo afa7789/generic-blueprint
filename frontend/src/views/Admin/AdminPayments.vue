@@ -11,47 +11,34 @@
 
     <!-- Section 1: Payment Methods Status -->
     <div class="methods-grid">
-      <div class="method-card">
-        <div class="method-header">
-          <i class="fas fa-credit-card method-icon"></i>
-          <span class="method-name">Stripe</span>
-          <span
-            class="status-dot"
-            :class="stripeStatus"
-            :title="stripeStatusLabel"
-          ></span>
-        </div>
-        <div class="method-status-label" :class="stripeStatus">{{ stripeStatusLabel }}</div>
-        <div class="method-note">{{ stripeConfigured ? 'STRIPE_KEY is configured' : 'STRIPE_KEY not set — configure in Config / ENV' }}</div>
-      </div>
+      <DataCard
+        :hint="stripeConfigured ? 'STRIPE_KEY is configured' : 'STRIPE_KEY not set — configure in Config / ENV'"
+      >
+        <template #header>
+          <p class="method-title"><i class="fas fa-credit-card" aria-hidden="true"></i> Stripe</p>
+        </template>
+        <template #actions>
+          <StatusBadge :tone="stripeTone" :label="stripeStatusLabel" />
+        </template>
+      </DataCard>
 
-      <div class="method-card">
-        <div class="method-header">
-          <i class="fas fa-bolt method-icon"></i>
-          <span class="method-name">PIX Auto</span>
-          <span
-            class="status-dot"
-            :class="pixAutoFlag ? 'green' : 'gray'"
-            :title="pixAutoFlag ? 'Enabled' : 'Disabled'"
-          ></span>
-        </div>
-        <div class="method-status-label" :class="pixAutoFlag ? 'green' : 'gray'">{{ pixAutoFlag ? 'Enabled' : 'Disabled' }}</div>
-        <div class="method-note">Requires gateway integration</div>
-      </div>
+      <DataCard hint="Requires gateway integration">
+        <template #header>
+          <p class="method-title"><i class="fas fa-bolt" aria-hidden="true"></i> PIX Auto</p>
+        </template>
+        <template #actions>
+          <StatusBadge :tone="pixAutoFlag ? 'success' : 'neutral'" :label="pixAutoFlag ? 'Enabled' : 'Disabled'" />
+        </template>
+      </DataCard>
 
-      <div class="method-card">
-        <div class="method-header">
-          <i class="fas fa-file-invoice method-icon"></i>
-          <span class="method-name">PIX Manual</span>
-          <span
-            class="status-dot"
-            :class="pixManualFlag ? 'green' : 'gray'"
-            :title="pixManualFlag ? 'Enabled' : 'Disabled'"
-          ></span>
-        </div>
-        <div class="method-status-label" :class="pixManualFlag ? 'green' : 'gray'">{{ pixManualFlag ? 'Enabled' : 'Disabled' }}</div>
-        <div class="method-note">Admin approval workflow</div>
-      </div>
+      <DataCard hint="Admin approval workflow">
+        <template #header>
+          <p class="method-title"><i class="fas fa-file-invoice" aria-hidden="true"></i> PIX Manual</p>
+        </template>
+        <template #actions>
+          <StatusBadge :tone="pixManualFlag ? 'success' : 'neutral'" :label="pixManualFlag ? 'Enabled' : 'Disabled'" />
+        </template>
+      </DataCard>
     </div>
 
     <!-- Section 2: Quick Actions -->
@@ -106,16 +93,14 @@
       <div v-for="flag in paymentFlags" :key="flag.key" class="flag-row">
         <div class="flag-info">
           <span class="flag-key">{{ flag.key }}</span>
-          <span class="flag-status" :class="flag.enabled ? 'enabled' : 'disabled'">
-            {{ flag.enabled ? 'Enabled' : 'Disabled' }}
-          </span>
+          <StatusBadge :tone="flag.enabled ? 'success' : 'neutral'" :label="flag.enabled ? 'Enabled' : 'Disabled'" />
         </div>
         <label class="toggle">
           <input type="checkbox" :checked="flag.enabled" @change="toggleFlag(flag, ($event.target as HTMLInputElement).checked)" />
           <span class="slider"></span>
         </label>
       </div>
-      <div v-if="paymentFlags.length === 0 && !flagsLoading" class="empty-note">No payment flags found.</div>
+      <EmptyState v-if="paymentFlags.length === 0 && !flagsLoading" title="No payment flags found." icon="fa-flag" />
     </div>
 
     <!-- Section 4: Recent Payments -->
@@ -134,14 +119,14 @@
       </thead>
       <tbody>
         <tr v-if="recentOrders.length === 0">
-          <td colspan="5" class="empty-row">No recent payment activity.</td>
+          <td colspan="5"><EmptyState title="No recent payment activity." icon="fa-receipt" /></td>
         </tr>
         <tr v-for="order in recentOrders" :key="order.id">
           <td class="order-id">{{ order.id.slice(0, 8) }}...</td>
           <td>{{ formatDate(order.created_at) }}</td>
           <td>{{ order.payment_method || '—' }}</td>
           <td>
-            <span class="status-badge" :class="`status-${order.status}`">{{ order.status }}</span>
+            <StatusBadge :tone="orderTone(order.status)" :label="order.status" />
           </td>
           <td>{{ formatCurrency(order.total) }}</td>
         </tr>
@@ -154,9 +139,13 @@
 import { ref, computed, onMounted } from 'vue'
 import { api } from '../../services/api'
 import HelperBox from '../../components/admin/HelperBox.vue'
+import DataCard from '../../components/common/DataCard.vue'
+import StatusBadge from '../../components/common/StatusBadge.vue'
+import EmptyState from '../../components/common/EmptyState.vue'
 import { setFeatureFlagEnabled } from '../../services/featureFlags'
 import { refreshSiteModules } from '../../services/siteModules'
 import { formatCurrency } from '../../utils/currency'
+import { formatDate } from '../../utils/format'
 
 interface Flag {
   key: string
@@ -211,6 +200,22 @@ const stripeStatusLabel = computed(() => {
   return stripeConfigured.value ? 'Enabled & Configured' : 'Enabled (missing STRIPE_KEY)'
 })
 
+const STRIPE_TONES = { gray: 'neutral', green: 'success', yellow: 'warning' } as const
+const stripeTone = computed(() => STRIPE_TONES[stripeStatus.value])
+
+const STATUS_TONES: Record<string, 'neutral' | 'info' | 'success' | 'warning' | 'danger'> = {
+  pending: 'warning',
+  awaiting_approval: 'info',
+  paid: 'success',
+  shipped: 'info',
+  delivered: 'success',
+  cancelled: 'danger',
+}
+
+function orderTone(status: string) {
+  return STATUS_TONES[status] ?? 'neutral'
+}
+
 async function loadFlags() {
   flagsLoading.value = true
   flagsError.value = ''
@@ -257,10 +262,6 @@ async function toggleFlag(flag: Flag, enabled: boolean) {
   }
 }
 
-function formatDate(dateStr: string) {
-  return new Date(dateStr).toLocaleDateString()
-}
-
 async function loadPixConfig() {
   try {
     const data = await api.get<PixForm>('/api/v1/admin/pix-config')
@@ -291,7 +292,7 @@ onMounted(async () => {
 h2 {
   margin: 28px 0 14px;
   font-size: 16px;
-  color: var(--text-h);
+  color: var(--color-text-heading);
 }
 
 /* Method Cards */
@@ -302,59 +303,14 @@ h2 {
   margin-bottom: 8px;
 }
 
-.method-card {
-  background: var(--code-bg);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 18px;
-}
-
-.method-header {
-  display: flex;
+.method-title {
+  display: inline-flex;
   align-items: center;
-  gap: 10px;
-  margin-bottom: 8px;
-}
-
-.method-icon {
-  font-size: 16px;
-  color: var(--text);
-  opacity: 0.7;
-  width: 18px;
-  text-align: center;
-}
-
-.method-name {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--text-h);
-  flex: 1;
-}
-
-.status-dot {
-  display: inline-block;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  flex-shrink: 0;
-}
-.status-dot.green { background: #22c55e; }
-.status-dot.yellow { background: #f59e0b; }
-.status-dot.gray { background: #6b7280; }
-
-.method-status-label {
-  font-size: 12px;
-  font-weight: 500;
-  margin-bottom: 6px;
-}
-.method-status-label.green { color: #22c55e; }
-.method-status-label.yellow { color: #f59e0b; }
-.method-status-label.gray { color: #6b7280; }
-
-.method-note {
-  font-size: 12px;
-  color: var(--text);
-  opacity: 0.7;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--color-text-heading);
+  font-size: var(--font-size-sm);
+  font-weight: var(--font-weight-semibold);
 }
 
 /* Quick Actions */
@@ -370,18 +326,18 @@ h2 {
   align-items: center;
   gap: 8px;
   padding: 10px 16px;
-  background: var(--code-bg);
-  border: 1px solid var(--border);
+  background: var(--color-surface-sunken);
+  border: 1px solid var(--color-border);
   border-radius: 6px;
-  color: var(--accent);
+  color: var(--color-accent);
   text-decoration: none;
   font-size: 13px;
   transition: background 0.15s;
 }
 
 .action-card:hover {
-  background: var(--accent-bg);
-  border-color: var(--accent-border);
+  background: var(--color-accent-bg);
+  border-color: var(--color-accent-border);
 }
 
 .action-card i {
@@ -402,7 +358,7 @@ h2 {
   align-items: center;
   justify-content: space-between;
   padding: 14px 0;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .flag-info {
@@ -412,9 +368,9 @@ h2 {
 }
 
 .flag-key {
-  font-family: var(--mono);
+  font-family: var(--font-mono);
   font-size: 14px;
-  color: var(--text-h);
+  color: var(--color-text-heading);
 }
 
 .flag-status {
@@ -422,8 +378,8 @@ h2 {
   padding: 2px 8px;
   border-radius: 4px;
 }
-.flag-status.enabled { background: rgba(72, 187, 120, 0.15); color: #48bb78; }
-.flag-status.disabled { background: var(--code-bg); color: var(--text); }
+.flag-status.enabled { background: var(--color-success-bg); color: var(--color-success); }
+.flag-status.disabled { background: var(--color-surface-sunken); color: var(--color-text); }
 
 .toggle {
   position: relative;
@@ -436,7 +392,7 @@ h2 {
 .slider {
   position: absolute;
   inset: 0;
-  background: var(--border);
+  background: var(--color-border);
   border-radius: 24px;
   transition: background 0.2s;
 }
@@ -451,7 +407,7 @@ h2 {
   border-radius: 50%;
   transition: transform 0.2s;
 }
-.toggle input:checked + .slider { background: var(--accent); }
+.toggle input:checked + .slider { background: var(--color-accent); }
 .toggle input:checked + .slider::before { transform: translateX(20px); }
 
 /* Data table */
@@ -464,47 +420,23 @@ h2 {
 .data-table td {
   text-align: left;
   padding: 12px 16px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--color-border);
 }
 .data-table th {
-  color: var(--text);
+  color: var(--color-text);
   font-weight: 500;
-  background: var(--code-bg);
+  background: var(--color-surface-sunken);
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.05em;
 }
-.data-table tr:hover td { background: var(--social-bg); }
+.data-table tr:hover td { background: var(--color-surface-subtle); }
 
 .order-id { font-family: monospace; font-size: 12px; }
 
-.empty-row,
-.empty-note {
-  text-align: center;
-  color: var(--text);
-  padding: 24px;
-  font-size: 13px;
-  opacity: 0.6;
-}
-
-.status-badge {
-  display: inline-block;
-  padding: 2px 8px;
-  border-radius: 4px;
-  font-size: 12px;
-  font-weight: 600;
-  text-transform: capitalize;
-}
-.status-pending { background: rgba(234, 179, 8, 0.15); color: #ca8a04; }
-.status-paid { background: rgba(34, 197, 94, 0.15); color: #16a34a; }
-.status-shipped { background: rgba(59, 130, 246, 0.15); color: #2563eb; }
-.status-delivered { background: rgba(34, 197, 94, 0.2); color: #15803d; }
-.status-cancelled { background: rgba(239, 68, 68, 0.15); color: #dc2626; }
-.status-awaiting_approval { background: rgba(168, 85, 247, 0.15); color: #9333ea; }
-
 .section-card {
-  background: var(--code-bg);
-  border: 1px solid var(--border);
+  background: var(--color-surface-sunken);
+  border: 1px solid var(--color-border);
   border-radius: 8px;
   padding: 20px;
   margin-bottom: 8px;
@@ -521,47 +453,32 @@ h2 {
   flex-direction: column;
   gap: 6px;
   font-size: 13px;
-  color: var(--text);
+  color: var(--color-text);
   font-weight: 500;
 }
 
 .input {
   padding: 8px 12px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: 6px;
-  background: var(--bg);
-  color: var(--text-h);
+  background: var(--color-surface);
+  color: var(--color-text-heading);
   font-size: 14px;
   width: 100%;
   box-sizing: border-box;
 }
 
 .btn-primary {
-  padding: 10px 20px;
-  background: var(--accent);
-  color: white;
-  border: none;
-  border-radius: 6px;
-  cursor: pointer;
-  font-size: 14px;
   align-self: flex-start;
 }
 
 .success {
-  color: #22c55e;
+  color: var(--color-success);
   padding: 10px 12px;
-  border: 1px solid rgba(34, 197, 94, 0.3);
+  border: 1px solid var(--color-success);
   border-radius: 6px;
   font-size: 13px;
   margin-bottom: 12px;
 }
 
-.error {
-  color: #ef4444;
-  padding: 10px 12px;
-  border: 1px solid rgba(239, 68, 68, 0.3);
-  border-radius: 6px;
-  font-size: 13px;
-  margin-bottom: 12px;
-}
 </style>

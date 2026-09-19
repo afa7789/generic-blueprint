@@ -1,0 +1,84 @@
+[
+  {
+    "match": "GET /api/v1/products",
+    "body": {
+      "data": [
+        { "id": "p-1", "name": "Blueprint Tee", "price": 4990, "images": [], "is_pre_sale": false, "category_id": "c-1" },
+        { "id": "p-2", "name": "Blueprint Mug", "price": 2990, "images": [], "is_pre_sale": false, "category_id": "c-1" }
+      ],
+      "total": 2,
+      "page": 1,
+      "limit": 12
+    },
+    "states": { "empty": { "body": { "data": [], "total": 0, "page": 1, "limit": 12 } } }
+  },
+  {
+    "match": "GET /api/v1/products/:id",
+    "body": {
+      "id": "p-1",
+      "name": "Blueprint Tee",
+      "description": "Deterministic fixture product used by the UX review pipeline.",
+      "price": 4990,
+      "stock": 12,
+      "images": [],
+      "is_pre_sale": false,
+      "pre_sale_available_at": null
+    },
+    "states": {
+      "error": { "status": 404, "body": { "error": "product not found", "code": "NOT_FOUND" } }
+    }
+  },
+  {
+    "match": "GET /api/v1/categories",
+    "body": { "data": [{ "id": "c-1", "name": "Apparel" }] },
+    "states": { "empty": { "body": { "data": [] } } }
+  },
+  { "match": "POST /api/v1/coupons/validate", "body": { "discount": 0 } },
+  {
+    "match": "GET /api/v1/orders/me",
+    "body": {
+      "data": [
+        { "id": "6f1a2c34-5b6d-4e7f-8a90-1b2c3d4e5f60", "created_at": "2026-01-02T10:00:00Z", "status": "paid", "total": 4990, "tracking_code": null },
+        { "id": "7a2b3c45-6d7e-4f80-9a1b-2c3d4e5f6071", "created_at": "2026-01-03T11:30:00Z", "status": "shipped", "total": 2990, "tracking_code": "BR123456789" }
+      ],
+      "total": 2
+    },
+    "states": {
+      "empty": { "body": { "data": [], "total": 0 } },
+      "error": { "status": 500, "body": { "error": "orders unavailable", "code": "ORDERS_ERROR" } }
+    }
+  },
+  { "match": "POST /api/v1/orders", "body": { "id": "o-1" } },
+  {
+    "match": "POST /api/v1/payments/pix",
+    "body": { "tx_id": "tx-1", "brcode": "00020126fixture", "beneficiary": "Blueprint", "amount": 4990 }
+  },
+  {
+    "match": "GET /api/v1/user/saved-cards",
+    "body": [
+      { "id": "card-1", "brand": "visa", "last4": "4242", "exp_month": 12, "exp_year": 2030 }
+    ],
+    "states": {
+      "empty": { "body": [] },
+      "error": { "status": 503, "body": { "error": "env_required: stripe is not configured", "code": "ENV_REQUIRED" } }
+    }
+  },
+  { "match": "POST /api/v1/user/saved-cards", "body": { "ok": true } },
+  { "match": "DELETE /api/v1/user/saved-cards/:id", "body": {} },
+  {
+    "match": "GET /api/v1/user/profile",
+    "body": {
+      "email": "user@blueprint.test",
+      "email_verified": true,
+      "name": "Ada User",
+      "phone": "+55 11 90000-0000",
+      "avatar_url": "",
+      "address_street": "Rua Exemplo 100",
+      "address_city": "Sao Paulo",
+      "address_state": "SP",
+      "address_zip": "01000-000"
+    }
+  },
+  { "match": "PUT /api/v1/user/profile", "body": { "ok": true } },
+  { "match": "PUT /api/v1/user/password", "body": { "ok": true } }
+]

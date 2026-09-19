@@ -32,12 +32,12 @@
 
     <div class="log-list" ref="logContainer">
       <div v-for="(log, idx) in logs" :key="idx" class="log-line">
-        <span class="log-time">{{ formatDate(log.created_at) }}</span>
-        <span class="badge" :class="levelClass(log.level)">{{ log.level }}</span>
+        <span class="log-time">{{ formatDateTime(log.created_at) }}</span>
+        <StatusBadge :tone="levelTone(log.level)" :label="log.level" />
         <span class="log-source">{{ log.source }}</span>
         <span class="log-message">{{ log.message }}</span>
       </div>
-      <div v-if="!logs.length && !loading" class="empty">No log entries.</div>
+      <EmptyState v-if="!logs.length && !loading" title="No log entries." icon="fa-file-lines" />
     </div>
 
     <div v-if="!streaming" class="pagination">
@@ -72,10 +72,11 @@
 
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, nextTick } from 'vue'
-import { api } from '../../services/api'
+import { api, API_URL } from '../../services/api'
 import HelperBox from '../../components/admin/HelperBox.vue'
-
-const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8080'
+import StatusBadge from '../../components/common/StatusBadge.vue'
+import EmptyState from '../../components/common/EmptyState.vue'
+import { formatDateTime } from '../../utils/format'
 
 interface LogEntry {
   created_at: string
@@ -165,7 +166,7 @@ function toggleStream() {
 function startStream() {
   streaming.value = true
   logs.value = []
-  const url = new URL(`${API_URL}/api/v1/admin/logs/stream`)
+  const url = new URL(`${API_URL}/api/v1/admin/logs/stream`, window.location.origin)
   if (filters.value.level) url.searchParams.set('level', filters.value.level)
   if (filters.value.source) url.searchParams.set('source', filters.value.source)
   eventSource = new EventSource(url.toString(), { withCredentials: true })
@@ -195,18 +196,15 @@ function stopStream() {
   }
 }
 
-function levelClass(level: string) {
-  const map: Record<string, string> = {
-    error: 'badge-red',
-    warn: 'badge-yellow',
-    info: 'badge-blue',
-    debug: 'badge-gray',
-  }
-  return map[level] || ''
+const LEVEL_TONES: Record<string, 'neutral' | 'info' | 'warning' | 'danger'> = {
+  error: 'danger',
+  warn: 'warning',
+  info: 'info',
+  debug: 'neutral',
 }
 
-function formatDate(d: string) {
-  return new Date(d).toLocaleString()
+function levelTone(level: string) {
+  return LEVEL_TONES[level] ?? 'neutral'
 }
 
 onMounted(() => {
@@ -238,18 +236,18 @@ onUnmounted(() => {
 
 .filter-bar input,
 .filter-bar select {
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text-h);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text-heading);
   padding: 6px 10px;
   border-radius: 4px;
   font-size: 13px;
 }
 
 .filter-bar button {
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text-h);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text-heading);
   padding: 6px 14px;
   border-radius: 4px;
   cursor: pointer;
@@ -257,12 +255,12 @@ onUnmounted(() => {
 }
 
 .log-list {
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: 6px;
-  background: var(--code-bg);
+  background: var(--color-surface-sunken);
   max-height: 500px;
   overflow-y: auto;
-  font-family: var(--mono);
+  font-family: var(--font-mono);
   font-size: 12px;
 }
 
@@ -271,48 +269,26 @@ onUnmounted(() => {
   gap: 8px;
   align-items: baseline;
   padding: 6px 12px;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .log-line:last-child { border-bottom: none; }
 
 .log-time {
-  color: var(--text);
+  color: var(--color-text);
   white-space: nowrap;
   flex-shrink: 0;
 }
 
 .log-source {
-  color: var(--text);
+  color: var(--color-text);
   white-space: nowrap;
   flex-shrink: 0;
 }
 
 .log-message {
-  color: var(--text-h);
+  color: var(--color-text-heading);
   word-break: break-all;
-}
-
-.badge {
-  display: inline-block;
-  padding: 1px 6px;
-  border-radius: 4px;
-  font-size: 11px;
-  font-weight: 600;
-  text-transform: uppercase;
-  flex-shrink: 0;
-}
-
-.badge-red { background: #fee2e2; color: #ef4444; }
-.badge-yellow { background: #fef9c3; color: #ca8a04; }
-.badge-blue { background: #dbeafe; color: #3b82f6; }
-.badge-gray { background: #f3f4f6; color: #6b7280; }
-
-.empty {
-  padding: 16px;
-  color: var(--text);
-  font-size: 14px;
-  font-family: inherit;
 }
 
 .pagination {
@@ -324,9 +300,9 @@ onUnmounted(() => {
 }
 
 .pagination button {
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text-h);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text-heading);
   padding: 6px 14px;
   border-radius: 4px;
   cursor: pointer;
@@ -340,7 +316,7 @@ onUnmounted(() => {
 .settings-section {
   margin-top: 32px;
   padding-top: 24px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--color-border);
 }
 
 .settings-section h3 {
@@ -360,48 +336,36 @@ onUnmounted(() => {
   flex-direction: column;
   gap: 4px;
   font-size: 13px;
-  color: var(--text);
+  color: var(--color-text);
 }
 
 .settings-row input,
 .settings-row select {
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text-h);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text-heading);
   padding: 6px 10px;
   border-radius: 4px;
   font-size: 14px;
 }
 
 .settings-row button {
-  border: 1px solid var(--border);
-  background: var(--bg);
-  color: var(--text-h);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text-heading);
   padding: 6px 14px;
   border-radius: 4px;
   cursor: pointer;
   font-size: 14px;
 }
 
-.btn-primary {
-  background: var(--accent) !important;
-  color: #fff !important;
-  border-color: var(--accent) !important;
-}
-
 .btn-active {
-  background: #ef4444 !important;
-  border-color: #ef4444 !important;
-}
-
-.error {
-  color: #ef4444;
-  font-size: 14px;
-  margin-bottom: 8px;
+  background: var(--color-danger);
+  border-color: var(--color-danger);
 }
 
 .success {
-  color: #22c55e;
+  color: var(--color-success);
   font-size: 13px;
   margin-top: 8px;
 }

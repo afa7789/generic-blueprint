@@ -1,0 +1,4 @@
+# Captures, never committed — only `baselines/` is versioned.
+run-output/
+test-results/
+playwright-report/

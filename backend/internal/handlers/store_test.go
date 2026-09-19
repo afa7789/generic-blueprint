@@ -14,7 +14,7 @@ import (
 )
 
 func setupStoreApp() *fiber.App {
-	app := fiber.New()
+	app := fiber.New(fiber.Config{ErrorHandler: handlers.ErrorHandler})
 	productRepo := testutil.NewMockProductRepo()
 	categoryRepo := testutil.NewMockCategoryRepo()
 	orderRepo := testutil.NewMockOrderRepo()

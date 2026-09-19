@@ -1,0 +1,107 @@
+[
+  {
+    "match": "GET /api/v1/admin/users",
+    "body": {
+      "data": [
+        { "id": "u-1", "email": "user@blueprint.test", "name": "Ada User", "role": "user", "created_at": "2026-01-01T00:00:00Z" },
+        { "id": "u-2", "email": "admin@blueprint.test", "name": "Ana Admin", "role": "admin", "created_at": "2026-01-02T00:00:00Z" }
+      ],
+      "total": 2
+    },
+    "states": {
+      "empty": { "body": { "data": [], "total": 0 } },
+      "error": { "status": 500, "body": { "error": "users unavailable", "code": "USERS_ERROR" } }
+    }
+  },
+  {
+    "match": "GET /api/v1/admin/features",
+    "body": [
+      { "id": 1, "key": "store_enabled", "enabled": true },
+      { "id": 2, "key": "blog_enabled", "enabled": true },
+      { "id": 3, "key": "waitlist_enabled", "enabled": true }
+    ]
+  },
+  {
+    "match": "GET /api/v1/admin/jobs",
+    "body": {
+      "jobs": [
+        { "id": "j-1", "name": "cleanup-logs", "schedule": "0 3 * * *", "handler": "cleanup_logs", "is_active": true, "last_run_at": "2026-01-02T03:00:00Z", "next_run_at": "2026-01-03T03:00:00Z" }
+      ]
+    },
+    "states": { "empty": { "body": { "jobs": [] } } }
+  },
+  { "match": "GET /api/v1/admin/jobs/handlers", "body": { "handlers": ["cleanup_logs", "send_waitlist_digest"] } },
+  {
+    "match": "GET /api/v1/admin/jobs/:id/executions",
+    "body": {
+      "executions": [
+        { "id": "e-1", "status": "success", "started_at": "2026-01-02T03:00:00Z", "duration_ms": 42, "error": null }
+      ]
+    }
+  },
+  {
+    "match": "GET /api/v1/admin/audit",
+    "body": {
+      "data": [
+        { "id": "a-1", "created_at": "2026-01-02T12:00:00Z", "user_id": "u-2", "action": "update", "resource": "user", "resource_id": "u-1", "ip_address": "127.0.0.1", "details": { "role": "admin" } }
+      ]
+    },
+    "states": { "empty": { "body": { "data": [] } } }
+  },
+  {
+    "match": "GET /api/v1/admin/logs",
+    "body": {
+      "data": [
+        { "created_at": "2026-01-02T12:00:00Z", "level": "info", "source": "http", "message": "GET /healthz 200" },
+        { "created_at": "2026-01-02T12:01:00Z", "level": "error", "source": "worker", "message": "job cleanup-logs failed" }
+      ]
+    },
+    "states": {
+      "empty": { "body": { "data": [] } },
+      "error": { "status": 500, "body": { "error": "logs unavailable", "code": "LOGS_ERROR" } }
+    }
+  },
+  { "match": "GET /api/v1/admin/logs/config", "body": { "retention_days": 30, "min_level": "info" } },
+  { "match": "PUT /api/v1/admin/logs/config", "body": { "ok": true } },
+  {
+    "match": "GET /api/v1/admin/security",
+    "body": {
+      "data": [
+        { "id": 1, "key": "email_verification_required", "value": "false", "description": "Require email verification on signup", "updated_at": "2026-01-01T00:00:00Z" },
+        { "id": 2, "key": "rate_limit_api", "value": "60", "description": "Per-IP API requests per minute", "updated_at": "2026-01-01T00:00:00Z" }
+      ]
+    },
+    "states": { "empty": { "body": { "data": [] } } }
+  },
+  {
+    "match": "GET /api/v1/admin/config/env",
+    "body": {
+      "data": [
+        { "key": "APP_ENV", "value": "development", "is_set": true, "is_secret": false, "category": "app", "description": "Runtime environment", "required": true },
+        { "key": "JWT_SECRET", "value": "", "is_set": true, "is_secret": true, "category": "auth", "description": "Token signing secret", "required": true }
+      ]
+    },
+    "states": {
+      "error": { "status": 500, "body": { "error": "config unavailable", "code": "CONFIG_ERROR" } }
+    }
+  },
+  {
+    "match": "GET /api/v1/admin/orders",
+    "body": {
+      "data": [
+        { "id": "o-1", "user_email": "user@blueprint.test", "total": 4990, "status": "paid", "created_at": "2026-01-02T10:00:00Z", "payment_method": "pix_manual", "receipt_url": null },
+        { "id": "o-2", "user_email": "operator@blueprint.test", "total": 7990, "status": "pending", "created_at": "2026-01-03T09:00:00Z", "payment_method": "stripe", "receipt_url": null }
+      ]
+    },
+    "states": { "empty": { "body": { "data": [] } } }
+  },
+  {
+    "match": "GET /api/v1/admin/coupons",
+    "body": {
+      "data": [
+        { "id": "cp-1", "code": "BLUEPRINT10", "discount_type": "percentage", "discount_value": 10, "used_count": 3, "max_uses": 100, "valid_until": "2026-12-31T23:59:59Z" }
+      ]
+    },
+    "states": { "empty": { "body": { "data": [] } } }
+  }
+]

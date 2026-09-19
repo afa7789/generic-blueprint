@@ -147,7 +147,6 @@ const categories = ref<FeatureCategory[]>([
       { text: 'Code splitting + lazy loading (all routes)', done: true },
       { text: 'Service Worker update toast', done: true },
       { text: 'Cache strategies: NetworkFirst (API), CacheFirst (static)', done: true },
-      { text: 'Dexie (IndexedDB) setup', done: true },
       { text: 'Responsive images (WebP/AVIF)', done: false },
       { text: 'Push notifications', done: false },
       { text: 'Lighthouse PWA score ≥ 90', done: false },
@@ -349,7 +348,7 @@ const doneFeatures = categories.value.reduce((sum, c) => sum + c.features.filter
         <div class="feature-card">
           <div class="feature-icon">📱</div>
           <h3>PWA</h3>
-          <p>Offline-first with Workbox, IndexedDB, service worker updates, cache strategies.</p>
+          <p>Offline-first with Workbox, service worker updates, cache strategies.</p>
         </div>
         <div class="feature-card">
           <div class="feature-icon">🎨</div>
@@ -458,7 +457,7 @@ const doneFeatures = categories.value.reduce((sum, c) => sum + c.features.filter
   flex-direction: column;
   align-items: center;
   gap: 20px;
-  background: linear-gradient(180deg, var(--accent-bg) 0%, transparent 100%);
+  background: linear-gradient(180deg, var(--color-accent-bg) 0%, transparent 100%);
 }
 
 .hero-banner {
@@ -477,12 +476,12 @@ const doneFeatures = categories.value.reduce((sum, c) => sum + c.features.filter
 }
 
 .accent {
-  color: var(--accent);
+  color: var(--color-accent);
 }
 
 .hero-description {
   font-size: 18px;
-  color: var(--text);
+  color: var(--color-text);
   max-width: 560px;
   line-height: 1.6;
 }
@@ -494,38 +493,16 @@ const doneFeatures = categories.value.reduce((sum, c) => sum + c.features.filter
 }
 
 /* Buttons */
-.btn {
-  display: inline-flex;
-  align-items: center;
-  padding: 10px 24px;
-  border-radius: 8px;
-  font-size: 15px;
-  font-weight: 500;
-  text-decoration: none;
-  transition: all 0.2s;
-  cursor: pointer;
-  border: none;
-}
-
-.btn-primary {
-  background: var(--accent);
-  color: #fff;
-}
-
-.btn-primary:hover {
-  opacity: 0.9;
-  box-shadow: 0 4px 12px rgba(38, 68, 236, 0.3);
-}
 
 .btn-outline {
   background: transparent;
-  border: 1px solid var(--border);
-  color: var(--text-h);
+  border: 1px solid var(--color-border);
+  color: var(--color-text-heading);
 }
 
 .btn-outline:hover {
-  border-color: var(--accent);
-  color: var(--accent);
+  border-color: var(--color-accent);
+  color: var(--color-accent);
 }
 
 .btn-lg {
@@ -536,7 +513,7 @@ const doneFeatures = categories.value.reduce((sum, c) => sum + c.features.filter
 /* Features */
 .features-section {
   padding: 64px 20px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--color-border);
 }
 
 .section-title {
@@ -557,13 +534,13 @@ const doneFeatures = categories.value.reduce((sum, c) => sum + c.features.filter
 
 .feature-card {
   padding: 24px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: 12px;
   transition: border-color 0.2s, box-shadow 0.2s;
 }
 
 .feature-card:hover {
-  border-color: var(--accent-border);
+  border-color: var(--color-accent-border);
   box-shadow: 0 4px 16px rgba(38, 68, 236, 0.08);
 }
 
@@ -576,8 +553,8 @@ const doneFeatures = categories.value.reduce((sum, c) => sum + c.features.filter
   font-size: 10px;
   padding: 1px 6px;
   border-radius: 4px;
-  background: var(--code-bg);
-  color: var(--text);
+  background: var(--color-surface-sunken);
+  color: var(--color-text);
   font-weight: 400;
   vertical-align: middle;
 }
@@ -591,12 +568,12 @@ const doneFeatures = categories.value.reduce((sum, c) => sum + c.features.filter
   font-size: 17px;
   font-weight: 600;
   margin: 0 0 8px;
-  color: var(--text-h);
+  color: var(--color-text-heading);
 }
 
 .feature-card p {
   font-size: 14px;
-  color: var(--text);
+  color: var(--color-text);
   line-height: 1.5;
   margin: 0;
 }
@@ -604,8 +581,8 @@ const doneFeatures = categories.value.reduce((sum, c) => sum + c.features.filter
 /* Tech stack */
 .tech-section {
   padding: 64px 20px;
-  border-top: 1px solid var(--border);
-  background: var(--code-bg);
+  border-top: 1px solid var(--color-border);
+  background: var(--color-surface-sunken);
 }
 
 .tech-grid {
@@ -619,7 +596,7 @@ const doneFeatures = categories.value.reduce((sum, c) => sum + c.features.filter
 .tech-item {
   text-align: center;
   font-size: 14px;
-  color: var(--text-h);
+  color: var(--color-text-heading);
   font-weight: 500;
 }
 
@@ -628,7 +605,7 @@ const doneFeatures = categories.value.reduce((sum, c) => sum + c.features.filter
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: var(--accent);
+  color: var(--color-accent);
   margin-bottom: 4px;
   font-weight: 600;
 }
@@ -637,7 +614,7 @@ const doneFeatures = categories.value.reduce((sum, c) => sum + c.features.filter
 .cta {
   padding: 80px 20px;
   text-align: center;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--color-border);
 }
 
 .cta h2 {
@@ -647,7 +624,7 @@ const doneFeatures = categories.value.reduce((sum, c) => sum + c.features.filter
 
 .cta p {
   font-size: 18px;
-  color: var(--text);
+  color: var(--color-text);
   margin: 0 0 28px;
 }
 
@@ -660,7 +637,7 @@ const doneFeatures = categories.value.reduce((sum, c) => sum + c.features.filter
 /* Feature List Section */
 .feature-list-section {
   padding: 64px 20px;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--color-border);
 }
 
 .feature-list-header {
@@ -675,8 +652,8 @@ const doneFeatures = categories.value.reduce((sum, c) => sum + c.features.filter
   display: flex;
   align-items: center;
   gap: 16px;
-  background: var(--code-bg);
-  border: 1px solid var(--border);
+  background: var(--color-surface-sunken);
+  border: 1px solid var(--color-border);
   border-radius: 12px;
   padding: 12px 24px;
 }
@@ -691,7 +668,7 @@ const doneFeatures = categories.value.reduce((sum, c) => sum + c.features.filter
 .stat-number {
   font-size: 22px;
   font-weight: 700;
-  color: var(--accent);
+  color: var(--color-accent);
   line-height: 1;
 }
 
@@ -699,14 +676,14 @@ const doneFeatures = categories.value.reduce((sum, c) => sum + c.features.filter
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.08em;
-  color: var(--text);
+  color: var(--color-text);
   font-weight: 500;
 }
 
 .stat-divider {
   width: 1px;
   height: 32px;
-  background: var(--border);
+  background: var(--color-border);
 }
 
 .categories-grid {
@@ -718,14 +695,14 @@ const doneFeatures = categories.value.reduce((sum, c) => sum + c.features.filter
 }
 
 .category-block {
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: 10px;
   overflow: hidden;
   transition: border-color 0.2s;
 }
 
 .category-block.category-open {
-  border-color: var(--accent-border);
+  border-color: var(--color-accent-border);
 }
 
 .category-header {
@@ -738,14 +715,14 @@ const doneFeatures = categories.value.reduce((sum, c) => sum + c.features.filter
   border: none;
   cursor: pointer;
   text-align: left;
-  color: var(--text-h);
+  color: var(--color-text-heading);
   font-size: 14px;
   font-weight: 600;
   transition: background 0.15s;
 }
 
 .category-header:hover {
-  background: var(--code-bg);
+  background: var(--color-surface-sunken);
 }
 
 .category-icon {
@@ -767,17 +744,17 @@ const doneFeatures = categories.value.reduce((sum, c) => sum + c.features.filter
 
 .category-count {
   font-size: 12px;
-  color: var(--text);
+  color: var(--color-text);
   font-weight: 400;
-  background: var(--code-bg);
+  background: var(--color-surface-sunken);
   padding: 2px 7px;
   border-radius: 20px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
 }
 
 .category-chevron {
   font-size: 10px;
-  color: var(--text);
+  color: var(--color-text);
   flex-shrink: 0;
 }
 
@@ -808,20 +785,20 @@ const doneFeatures = categories.value.reduce((sum, c) => sum + c.features.filter
 }
 
 .feat-done .feat-mark {
-  color: #22c55e;
+  color: var(--color-success);
 }
 
 .feat-pending .feat-mark {
-  color: var(--text);
+  color: var(--color-text);
   opacity: 0.4;
 }
 
 .feat-done .feat-text {
-  color: var(--text-h);
+  color: var(--color-text-heading);
 }
 
 .feat-pending .feat-text {
-  color: var(--text);
+  color: var(--color-text);
   opacity: 0.55;
 }
 

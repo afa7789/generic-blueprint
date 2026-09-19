@@ -61,7 +61,7 @@ onMounted(async () => {
 }
 
 .status {
-  color: var(--text);
+  color: var(--color-text);
 }
 
 .links {
@@ -76,17 +76,17 @@ onMounted(async () => {
   justify-content: center;
   gap: 10px;
   padding: 16px 24px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
   border-radius: 8px;
   text-decoration: none;
-  color: var(--text-h);
+  color: var(--color-text-heading);
   font-size: 16px;
   transition: border-color 0.2s, box-shadow 0.2s;
 }
 
 .link-card:hover {
-  border-color: var(--accent);
-  box-shadow: var(--shadow);
+  border-color: var(--color-accent);
+  box-shadow: var(--shadow-md);
 }
 
 .icon {

@@ -56,12 +56,25 @@ services:
       FRONTEND_URL: http://localhost
       STORAGE_TYPE: local
       UPLOAD_DIR: ./uploads
+      SMTP_HOST: mailhog
+      SMTP_PORT: "1025"
       PGWEB_URL: /pgweb/
       GRAFANA_URL: /grafana/
       PROMETHEUS_URL: /prometheus/
       PPROF_ENABLED: "true"
       PPROF_BIND: 0.0.0.0
       PPROF_PORT: "6060"
+      # Dev/e2e only. One SPA page load spends ~6 API calls from a single IP, so
+      # the 60/min default throttles any suite larger than ~10 page loads and the
+      # failures look like product bugs (429 on /features, /legal, /brand-kit).
+      # Production keeps the real defaults from pkg/config.
+      RATE_LIMIT_API: "1000"
+      RATE_LIMIT_AUTH: "100"
+      RATE_LIMIT_REGISTER: "50"
+      RATE_LIMIT_FORGOT: "50"
+      # Shared secret Alertmanager presents to POST /internal/alerts. Dev value;
+      # it must match the credentials block in scripts/alertmanager/alertmanager.yml.
+      ALERT_WEBHOOK_TOKEN: dev-alert-token
     depends_on:
       postgres:
         condition: service_healthy
@@ -93,15 +106,132 @@ services:
       postgres:
         condition: service_healthy
 
+  # pgAdmin boots already pointing at the dev database: host, user and
+  # maintenance database come from the provisioned servers.json, so only the
+  # password (blueprint) is asked once. It is published on its own port to
+  # keep the reverse proxy untouched.
+  pgadmin:
+    image: dpage/pgadmin4:8.13
+    ports:
+      - "5050:80"
+    environment:
+      PGADMIN_DEFAULT_EMAIL: dev@example.com
+      PGADMIN_DEFAULT_PASSWORD: blueprint
+      PGADMIN_CONFIG_SERVER_MODE: "False"
+      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
+    volumes:
+      - ./scripts/pgadmin/servers.json:/pgadmin4/servers.json:ro
+      - pgadmin_data:/var/lib/pgadmin
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # SMTP trap: every message the app sends in dev/e2e lands here instead of a
+  # real provider. UI/API on http://localhost:8025 (API: /api/v2/messages).
+  mailhog:
+    image: mailhog/mailhog:v1.0.1
+    ports:
+      - "1025:1025"
+      - "8025:8025"
+
+  # Stands in for api.telegram.org. Point consumers at it with
+  # TELEGRAM_API_URL=http://telegram-emulator:8899 (cmd/health reads it).
+  # Consumes blueprint:jobs. Without it the dev stack enqueues work that nobody
+  # runs — mail sent by the API is never delivered and orphan reclaim is never
+  # exercised. Runs the same image as the API with the worker command.
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    command: ["go", "run", "./cmd/worker"]
+    volumes:
+      - ./backend:/app
+      - go_mod_cache:/go/pkg/mod
+    environment:
+      REDIS_URL: redis://redis:6379
+      DATABASE_URL: postgres://blueprint:blueprint@postgres:5432/blueprint?sslmode=disable
+      ENV: development
+      JWT_SECRET: dev-secret-change-in-production
+      STORAGE_TYPE: local
+      UPLOAD_DIR: ./uploads
+      # smtp + mailhog: the dev stack actually delivers, so the queue path is
+      # observable instead of silently noop.
+      EMAIL_PROVIDER: smtp
+      SMTP_HOST: mailhog
+      SMTP_PORT: "1025"
+      EMAIL_FROM: no-reply@blueprint.dev
+      WORKER_CONCURRENCY: "4"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+  telegram-emulator:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    command: ["go", "run", "./cmd/telegram-emulator"]
+    volumes:
+      - ./backend:/app
+      - go_mod_cache:/go/pkg/mod
+    environment:
+      PORT: "8899"
+    ports:
+      - "8899:8899"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8899/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 60s
+
+  postgres-exporter:
+    image: prometheuscommunity/postgres-exporter:v0.16.0
+    environment:
+      DATA_SOURCE_NAME: postgres://blueprint:blueprint@postgres:5432/blueprint?sslmode=disable
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  redis-exporter:
+    image: oliver006/redis_exporter:v1.66.0
+    environment:
+      REDIS_ADDR: redis://redis:6379
+    depends_on:
+      redis:
+        condition: service_healthy
+
   prometheus:
     image: prom/prometheus:latest
     volumes:
       - ./scripts/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./scripts/prometheus/rules:/etc/prometheus/rules:ro
       - prometheus_data:/prometheus
     command:
       - '--config.file=/etc/prometheus/prometheus.yml'
       - '--web.external-url=/prometheus/'
       - '--web.route-prefix=/prometheus/'
+    depends_on:
+      - alertmanager
+      - blackbox-exporter
+
+  # Alert rules are files in scripts/prometheus/rules; Alertmanager delivers to
+  # the backend's /internal/alerts, guarded by ALERT_WEBHOOK_TOKEN (unset closes
+  # the endpoint). blackbox-exporter gives the rules something to probe.
+  alertmanager:
+    image: prom/alertmanager:latest
+    volumes:
+      - ./scripts/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+    command:
+      - '--config.file=/etc/alertmanager/alertmanager.yml'
+
+  blackbox-exporter:
+    image: prom/blackbox-exporter:latest
+    volumes:
+      - ./scripts/blackbox/blackbox.yml:/etc/blackbox_exporter/config.yml:ro
+    command:
+      - '--config.file=/etc/blackbox_exporter/config.yml'
 
   grafana:
     image: grafana/grafana:latest
@@ -121,4 +251,5 @@ volumes:
   pgdata:
   prometheus_data:
   grafana_data:
+  pgadmin_data:
   go_mod_cache:

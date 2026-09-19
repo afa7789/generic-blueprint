@@ -14,12 +14,20 @@ import (
 type EnvConfigHandler struct {
 	settings domain.SecuritySettingRepository
 	flags    domain.FeatureFlagRepository
-	cfg      *config.Config
+	store    *config.Store
 }
 
+// NewEnvConfigHandler publishes cfg into a live store. The store is the only
+// place the panel writes: every reader of the same store sees a panel edit at
+// the next snapshot, without a restart.
 func NewEnvConfigHandler(settings domain.SecuritySettingRepository, flags domain.FeatureFlagRepository, cfg *config.Config) *EnvConfigHandler {
-	return &EnvConfigHandler{settings: settings, flags: flags, cfg: cfg}
+	return &EnvConfigHandler{settings: settings, flags: flags, store: config.NewStore(cfg)}
 }
+
+// ConfigStore exposes the live configuration source so the composition root can
+// hand the same store to the consumers that must observe panel edits. It is the
+// explicit replacement for a package-level global.
+func (h *EnvConfigHandler) ConfigStore() *config.Store { return h.store }
 
 type envEntry struct {
 	Key         string `json:"key"`
@@ -29,6 +37,8 @@ type envEntry struct {
 	Category    string `json:"category"`
 	Description string `json:"description"`
 	Required    bool   `json:"required"`
+	// Runtime marks a variable the panel can change without a restart.
+	Runtime bool `json:"runtime"`
 }
 
 // knownEnvVars returns all known ENV vars with metadata
@@ -56,7 +66,8 @@ func knownEnvVars() []envEntry {
 		{Key: "STRIPE_PUBLISHABLE_KEY", Category: "payments", Description: "Stripe publishable key"},
 
 		// Storage
-		{Key: "STORAGE_TYPE", Category: "storage", Description: "Storage backend (local/s3)"},
+		{Key: "STORAGE_BACKEND", Category: "storage", Description: "Storage backend (local/s3)"},
+		{Key: "STORAGE_TYPE", Category: "storage", Description: "Storage backend, legacy alias of STORAGE_BACKEND (local/s3)"},
 		{Key: "UPLOAD_DIR", Category: "storage", Description: "Local upload directory path"},
 		{Key: "AWS_BUCKET", Category: "storage", Description: "S3 bucket name"},
 		{Key: "AWS_REGION", Category: "storage", Description: "AWS region"},
@@ -67,6 +78,8 @@ func knownEnvVars() []envEntry {
 		// Notifications
 		{Key: "TELEGRAM_BOT_TOKEN", Category: "notifications", Description: "Telegram bot token for alerts", IsSecret: true},
 		{Key: "TELEGRAM_CHAT_ID", Category: "notifications", Description: "Telegram chat ID for alerts"},
+		{Key: "EMAIL_PROVIDER", Category: "notifications", Description: "Transactional e-mail provider (noop/smtp/resend)"},
+		{Key: "RESEND_API_KEY", Category: "notifications", Description: "Resend API key", IsSecret: true},
 		{Key: "SMTP_HOST", Category: "notifications", Description: "SMTP server host"},
 		{Key: "SMTP_PORT", Category: "notifications", Description: "SMTP server port"},
 
@@ -83,6 +96,11 @@ func knownEnvVars() []envEntry {
 		{Key: "RATE_LIMIT_REGISTER", Category: "security", Description: "Register rate limit per hour per email (default: 5)"},
 		{Key: "RATE_LIMIT_FORGOT", Category: "security", Description: "Forgot-password rate limit per hour (default: 3)"},
 		{Key: "MAX_REQUEST_BODY_MB", Category: "security", Description: "Max request body size in MB (default: 10)"},
+
+		// Dev bypass — local development only; refused in production.
+		{Key: config.EnvDevBypassAuth, Category: "dev", Description: "Skip external auth integration (development only, refused in production)"},
+		{Key: config.EnvDevBypassCredits, Category: "dev", Description: "Skip credit checks (development only, refused in production)"},
+		{Key: config.EnvDevBypassPayment, Category: "dev", Description: "Skip payment capture (development only, refused in production)"},
 	}
 }
 
@@ -93,9 +111,17 @@ func knownEnvVars() []envEntry {
 // @Security    BearerAuth
 // @Router      /admin/config/env [get]
 func (h *EnvConfigHandler) GetEnvStatus(c *fiber.Ctx) error {
+	live := h.store.Snapshot()
 	vars := knownEnvVars()
 	for i := range vars {
-		val := os.Getenv(vars[i].Key)
+		// Runtime-overridable keys are read from the live snapshot, so a panel
+		// edit shows up here immediately. Everything else is fixed at boot and
+		// still comes from the process environment.
+		val, runtime := config.OverridableValue(live, vars[i].Key)
+		if !runtime {
+			val = os.Getenv(vars[i].Key)
+		}
+		vars[i].Runtime = runtime
 		vars[i].IsSet = val != ""
 		if vars[i].IsSecret {
 			if val != "" {
@@ -149,8 +175,11 @@ func (h *EnvConfigHandler) ExportEnv(c *fiber.Ctx) error {
 		lines = append(lines, "")
 	}
 
-	// ENV vars (non-secret current values)
+	// ENV vars (non-secret current values). Runtime-overridable keys export
+	// their live value, so an exported file round-trips into the running
+	// process instead of the value it booted with.
 	lines = append(lines, "# --- Environment Variables (current) ---")
+	live := h.store.Snapshot()
 	vars := knownEnvVars()
 	sort.Slice(vars, func(i, j int) bool { return vars[i].Category < vars[j].Category })
 	currentCat := ""
@@ -159,7 +188,10 @@ func (h *EnvConfigHandler) ExportEnv(c *fiber.Ctx) error {
 			currentCat = v.Category
 			lines = append(lines, fmt.Sprintf("\n# [%s]", currentCat))
 		}
-		val := os.Getenv(v.Key)
+		val, runtime := config.OverridableValue(live, v.Key)
+		if !runtime {
+			val = os.Getenv(v.Key)
+		}
 		if v.IsSecret {
 			if val != "" {
 				val = "CHANGE_ME"
@@ -190,6 +222,7 @@ func (h *EnvConfigHandler) ImportEnv(c *fiber.Ctx) error {
 
 	updated := 0
 	skipped := 0
+	hotApplied := 0
 	var errors []string
 
 	for _, line := range lines {
@@ -223,6 +256,22 @@ func (h *EnvConfigHandler) ImportEnv(c *fiber.Ctx) error {
 			continue
 		}
 
+		// Runtime-overridable ENV vars are published to the live config
+		// snapshot, so they take effect without a restart. Checked before the
+		// security settings: an ENV key is an ENV key, even when a setting
+		// happens to share its lowercase name. A refusal (a dev bypass in
+		// production, an unknown provider) leaves the previous snapshot live
+		// and is reported back to the panel.
+		if config.RuntimeOverridable(key) {
+			if _, err := h.store.Apply(key, value); err != nil {
+				errors = append(errors, err.Error())
+			} else {
+				updated++
+				hotApplied++
+			}
+			continue
+		}
+
 		// Security settings: lowercase keys
 		lowerKey := strings.ToLower(key)
 		if _, err := h.settings.GetByKey(c.Context(), lowerKey); err == nil {
@@ -241,7 +290,7 @@ func (h *EnvConfigHandler) ImportEnv(c *fiber.Ctx) error {
 	result := fiber.Map{
 		"updated": updated,
 		"skipped": skipped,
-		"message": fmt.Sprintf("%d settings updated, %d ENV vars skipped (require restart)", updated, skipped),
+		"message": fmt.Sprintf("%d settings updated (%d applied without restart), %d ENV vars skipped (require restart)", updated, hotApplied, skipped),
 	}
 	if len(errors) > 0 {
 		result["errors"] = errors

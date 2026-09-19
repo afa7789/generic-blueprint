@@ -16,7 +16,7 @@
       </div>
       <div class="product-content">
         <div class="product-badges">
-          <span v-if="product.is_pre_sale" class="badge badge-presale">Pre-Sale</span>
+          <StatusBadge v-if="product.is_pre_sale" tone="info" label="Pre-Sale" />
         </div>
         <h1>{{ product.name }}</h1>
         <p class="price">{{ formatCurrency(product.price) }}</p>
@@ -26,9 +26,9 @@
         </div>
 
         <div class="stock-status">
-          <span v-if="product.stock > 0" class="in-stock">In Stock ({{ product.stock }} available)</span>
-          <span v-else-if="product.is_pre_sale" class="pre-sale-available">Available for Pre-Sale</span>
-          <span v-else class="out-of-stock">Out of Stock</span>
+          <StatusBadge v-if="product.stock > 0" tone="success" :label="`In Stock (${product.stock} available)`" />
+          <StatusBadge v-else-if="product.is_pre_sale" tone="info" label="Available for Pre-Sale" />
+          <StatusBadge v-else tone="danger" label="Out of Stock" />
         </div>
 
         <p class="description">{{ product.description }}</p>
@@ -51,8 +51,10 @@
 import { ref, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { api } from '../../services/api'
+import StatusBadge from '../../components/common/StatusBadge.vue'
 import { useCartStore } from '../../stores/cart'
 import { formatCurrency } from '../../utils/currency'
+import { formatDate } from '../../utils/format'
 
 interface Product {
   id: string
@@ -98,10 +100,6 @@ function addToCart() {
   setTimeout(() => { addedMessage.value = '' }, 2000)
 }
 
-function formatDate(dateStr: string) {
-  return new Date(dateStr).toLocaleDateString()
-}
-
 onMounted(fetchProduct)
 </script>
 
@@ -114,7 +112,7 @@ onMounted(fetchProduct)
 }
 
 .back-link {
-  color: var(--accent);
+  color: var(--color-accent);
   text-decoration: none;
   font-size: 14px;
   display: inline-block;
@@ -144,50 +142,36 @@ onMounted(fetchProduct)
 .product-images .main-image {
   width: 100%;
   border-radius: 8px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--color-border);
 }
 
 .image-placeholder {
   aspect-ratio: 1;
-  background: var(--code-bg);
+  background: var(--color-surface-sunken);
   border-radius: 8px;
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--text);
+  color: var(--color-text);
 }
 
 .product-badges {
   margin-bottom: 8px;
 }
 
-.badge {
-  display: inline-block;
-  padding: 2px 10px;
-  border-radius: 4px;
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.badge-presale {
-  background: var(--accent-bg);
-  color: var(--accent);
-  border: 1px solid var(--accent-border);
-}
-
 .price {
   font-size: 28px;
   font-weight: 700;
-  color: var(--accent);
+  color: var(--color-accent);
   margin: 8px 0 16px;
 }
 
 .presale-info {
   font-size: 14px;
-  color: var(--text);
+  color: var(--color-text);
   margin-bottom: 12px;
   padding: 8px 12px;
-  background: var(--accent-bg);
+  background: var(--color-accent-bg);
   border-radius: 6px;
 }
 
@@ -196,54 +180,21 @@ onMounted(fetchProduct)
   font-size: 14px;
 }
 
-.in-stock { color: #22c55e; }
-.out-of-stock { color: #ef4444; }
-.pre-sale-available { color: var(--accent); }
-
 .description {
-  color: var(--text);
+  color: var(--color-text);
   line-height: 1.6;
   margin-bottom: 24px;
 }
 
-.btn {
-  padding: 12px 24px;
-  border-radius: 6px;
-  border: none;
-  cursor: pointer;
-  font-size: 16px;
-  font-weight: 500;
-  transition: box-shadow 0.2s;
-}
-
-.btn-primary {
-  background: var(--accent);
-  color: white;
-}
-
-.btn-primary:hover:not(:disabled) {
-  box-shadow: var(--shadow);
-}
-
-.btn:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
 .added-message {
   margin-top: 12px;
-  color: #22c55e;
+  color: var(--color-success);
   font-size: 14px;
 }
 
-.loading, .error {
+.loading {
   padding: 40px;
   text-align: center;
 }
 
-.error {
-  color: #ef4444;
-  border: 1px solid #ef4444;
-  border-radius: 6px;
-}
 </style>
